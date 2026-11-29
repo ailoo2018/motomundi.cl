@@ -12,5 +12,5 @@
 export const BLACK_FRIDAY = {
   enabled: true,
   startsAt: '2026-11-27T00:00:00-03:00',
-  endsAt: '2026-11-28T23:59:59-03:00',
+  endsAt: '2026-11-29T23:59:59-03:00',
 } as const
