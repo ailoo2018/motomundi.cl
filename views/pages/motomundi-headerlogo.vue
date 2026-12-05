@@ -6,10 +6,11 @@
       <!-- LOGO -->
       <NuxtLink to="/" class="logo-wrap" aria-label="Motomundi – inicio">
         <img
-          src="http://www.motomundi.cl/logo-motomundi.png"
+          src="/content/images/logo-mm-navidad.png"
           alt="Motomundi"
           width="auto"
           height="44"
+          style="top: -3px;position: relative;"
           fetchpriority="high"
         />
       </NuxtLink>
