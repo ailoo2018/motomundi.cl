@@ -73,6 +73,13 @@ onMounted(() => {
 
 <style>
 
+@media (min-width: 901px) {
+  body {
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.36) 0%, rgba(0, 0, 0, 0) 400px) center / auto repeat-x, linear-gradient(to top, rgba(0, 0, 0, 0.36) 0%, rgba(0, 0, 0, 0) 400px) center / auto repeat-x,
+    url(/content/bg/navidad_bg.jpg);
+  }
+}
+
 .layout-wrapper.layout-blank {
   flex-direction: column;
 }
