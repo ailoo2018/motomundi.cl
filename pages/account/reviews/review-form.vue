@@ -205,11 +205,28 @@ const sendProductReviews = async () => {
         label="Tu reseña (opcional)"
         placeholder="¿Cómo te quedó la talla? ¿Cómo lo usas? ¿Qué te gustó y qué no?"
         persistent-placeholder
-        counter="600"
+        :counter="program.enabled ? false : 600"
+        :hide-details="program.enabled"
         maxlength="600"
         rows="4"
-        class="mb-4"
+        :class="{ 'mb-4': !program.enabled }"
       />
+
+      <!-- Right under the field, so it stays in view on phones while typing -->
+      <div v-if="program.enabled" class="length-hint" :class="{ 'is-done': earned }">
+        <div class="length-hint__bar">
+          <span :style="{ transform: `scaleX(${1 - missingChars / program.minCommentLength})` }" />
+        </div>
+        <div class="length-hint__text">
+          <span v-if="earned">
+            <VIcon icon="tabler-check" size="18" />
+            Largo suficiente para sumar mundipesos
+          </span>
+          <span v-else-if="opinion?.trim()">{{ missingChars === 1 ? 'Falta 1 carácter' : `Faltan ${missingChars} caracteres` }} para sumar mundipesos</span>
+          <span v-else>Escribe al menos {{ program.minCommentLength }} caracteres para sumar mundipesos</span>
+          <span v-if="opinion?.length >= 500">{{ opinion.length }} / 600</span>
+        </div>
+      </div>
 
       <AppTextField
         v-model="youtubeUrl"
@@ -268,10 +285,9 @@ const sendProductReviews = async () => {
 
       <div v-if="program.enabled" class="earn" aria-live="polite">
         <strong v-if="earned">Con esta opinión puedes sumar {{ formatMundipesos(earned) }} mundipesos.</strong>
-        <strong v-else-if="opinion?.trim()">{{ missingChars === 1 ? 'Falta 1 carácter' : `Faltan ${missingChars} caracteres` }} para sumar {{ formatMundipesos(images.length ? program.photoPoints : program.commentPoints) }} mundipesos.</strong>
         <strong v-else>Agrega un comentario de al menos {{ program.minCommentLength }} caracteres y suma {{ formatMundipesos(program.commentPoints) }} mundipesos.</strong>
         <span v-if="images.length === 0"> Con una foto tuya del producto serían {{ formatMundipesos(program.photoPoints) }}.</span>
-        <span v-else-if="!opinion?.trim()"> Con tu foto serían {{ formatMundipesos(program.photoPoints) }}.</span>
+        <span v-else-if="!earned"> Con tu foto serían {{ formatMundipesos(program.photoPoints) }}.</span>
         <p>
           Cuenta algo que ayude a otro a decidir: "muy bueno" se publica, pero no suma.
           Es lo mismo con 1 estrella o con 5. Los abonamos cuando aprobemos tu comentario y hayan pasado
@@ -324,6 +340,31 @@ const sendProductReviews = async () => {
 </template>
 
 <style scoped>
+.length-hint {
+  color: #475569;
+  font-size: 0.875rem;
+  margin: 8px 0 24px;
+}
+.length-hint__bar {
+  background: #e2e8f0;
+  height: 4px;
+  overflow: hidden;
+}
+.length-hint__bar span {
+  background: #64748b;
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  transition: transform 0.15s;
+}
+.length-hint__text {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+.length-hint.is-done { color: #2c7a22; }
+.length-hint.is-done .length-hint__bar span { background: #2c7a22; }
 .earn {
   background: #fff;
   border-left: 3px solid #d6001c;
