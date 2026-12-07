@@ -28,8 +28,11 @@ const isRatingError = ref(false)
 // Mundipesos this review would earn as it stands. The rating never changes them.
 const program = useReviewProgram()
 
+const missingChars = computed(() =>
+  Math.max(0, program.value.minCommentLength - (opinion.value || '').replace(/\s+/g, ' ').trim().length))
+
 const earned = computed(() => {
-  if (!opinion.value?.trim()) return 0
+  if (!opinion.value?.trim() || missingChars.value > 0) return 0
 
   return images.value.length > 0 ? program.value.photoPoints : program.value.commentPoints
 })
@@ -200,7 +203,7 @@ const sendProductReviews = async () => {
       <AppTextarea
         v-model="opinion"
         label="Tu reseña (opcional)"
-        placeholder="Cuéntanos lo bueno y lo malo: talla, comodidad, uso real..."
+        placeholder="¿Cómo te quedó la talla? ¿Cómo lo usas? ¿Qué te gustó y qué no?"
         persistent-placeholder
         counter="600"
         maxlength="600"
@@ -265,11 +268,13 @@ const sendProductReviews = async () => {
 
       <div v-if="program.enabled" class="earn" aria-live="polite">
         <strong v-if="earned">Con esta opinión puedes sumar {{ formatMundipesos(earned) }} mundipesos.</strong>
-        <strong v-else>Agrega un comentario y suma {{ formatMundipesos(program.commentPoints) }} mundipesos.</strong>
+        <strong v-else-if="opinion?.trim()">{{ missingChars === 1 ? 'Falta 1 carácter' : `Faltan ${missingChars} caracteres` }} para sumar {{ formatMundipesos(images.length ? program.photoPoints : program.commentPoints) }} mundipesos.</strong>
+        <strong v-else>Agrega un comentario de al menos {{ program.minCommentLength }} caracteres y suma {{ formatMundipesos(program.commentPoints) }} mundipesos.</strong>
         <span v-if="images.length === 0"> Con una foto tuya del producto serían {{ formatMundipesos(program.photoPoints) }}.</span>
-        <span v-else-if="!earned"> Con tu foto serían {{ formatMundipesos(program.photoPoints) }}.</span>
+        <span v-else-if="!opinion?.trim()"> Con tu foto serían {{ formatMundipesos(program.photoPoints) }}.</span>
         <p>
-          Es lo mismo con 1 estrella o con 5. Los abonamos cuando aprobemos tu opinión y hayan pasado
+          Cuenta algo que ayude a otro a decidir: "muy bueno" se publica, pero no suma.
+          Es lo mismo con 1 estrella o con 5. Los abonamos cuando aprobemos tu comentario y hayan pasado
           {{ program.returnDays }} días desde tu compra. Máximo {{ program.maxPerOrder }} productos por compra y
           {{ program.maxPerYear }} al año.
           <NuxtLink to="/informacion/mundipesos" target="_blank">Ver condiciones</NuxtLink>

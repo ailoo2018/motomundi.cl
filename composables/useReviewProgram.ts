@@ -2,6 +2,7 @@ interface ReviewProgram {
   enabled: boolean
   commentPoints: number
   photoPoints: number
+  minCommentLength: number
   maxPerOrder: number
   maxPerYear: number
   returnDays: number
@@ -20,7 +21,7 @@ export const useReviewProgram = () => {
     {
       server: false,
       lazy: true,
-      default: () => ({ enabled: false, commentPoints: 0, photoPoints: 0, maxPerOrder: 0, maxPerYear: 0, returnDays: 0, emailNotifications: false }),
+      default: () => ({ enabled: false, commentPoints: 0, photoPoints: 0, minCommentLength: 0, maxPerOrder: 0, maxPerYear: 0, returnDays: 0, emailNotifications: false }),
     },
   )
 

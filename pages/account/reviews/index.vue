@@ -82,8 +82,9 @@ const pointsText = ({ status, points }) => {
 
   switch (status) {
   case 'AWARDED': return `Te abonamos ${formatMundipesos(points)} mundipesos.`
-  case 'PENDING': return `Puedes sumar ${formatMundipesos(points)} mundipesos. Los abonamos cuando aprobemos tu opinión y hayan pasado ${p.returnDays} días desde tu compra.`
+  case 'PENDING': return `Puedes sumar ${formatMundipesos(points)} mundipesos. Los abonamos cuando aprobemos tu comentario y hayan pasado ${p.returnDays} días desde tu compra.`
   case 'STARS_ONLY': return 'Solo con estrellas no se suman mundipesos.'
+  case 'LOW_DETAIL': return 'No suma mundipesos: al comentario le falta detalle para ayudar a otros a decidir.'
   case 'NO_PURCHASE': return 'No sumó mundipesos: no encontramos la compra a tu nombre.'
   case 'RETURNED': return 'No sumó mundipesos: el producto fue devuelto.'
   case 'DUPLICATE_PRODUCT': return 'No sumó mundipesos: ya los recibiste por este modelo.'
@@ -178,7 +179,7 @@ const deleteReview = async id => {
         v-if="program.enabled"
         class="reviews-notice"
       >
-        <strong>Suma {{ formatMundipesos(program.commentPoints) }} mundipesos con un comentario, o {{ formatMundipesos(program.photoPoints) }} si agregas una foto.</strong>
+        <strong>Suma {{ formatMundipesos(program.commentPoints) }} mundipesos con un comentario útil, o {{ formatMundipesos(program.photoPoints) }} si agregas una foto.</strong>
         Es lo mismo con 1 estrella o con 5.
         <NuxtLink to="/informacion/mundipesos">Cómo funciona</NuxtLink>
       </p>

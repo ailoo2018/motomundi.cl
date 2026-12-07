@@ -29,7 +29,11 @@ const reviewQuestions = computed(() => {
   return [
     {
       q: '¿Cuántos mundipesos recibo por opinar?',
-      a: `${formatMundipesos(p.commentPoints)} por un comentario, o ${formatMundipesos(p.photoPoints)} si además subes una foto tuya del producto. Si dejas solo estrellas publicamos tu nota, pero no suma mundipesos.`,
+      a: `${formatMundipesos(p.commentPoints)} por un comentario útil de al menos ${p.minCommentLength} caracteres, o ${formatMundipesos(p.photoPoints)} si además subes una foto tuya del producto. Si dejas solo estrellas publicamos tu nota, pero no suma mundipesos.`,
+    },
+    {
+      q: '¿Qué es un comentario útil?',
+      a: 'Uno que ayude a otro motociclista a decidir: cómo te quedó la talla, cómo lo usas, qué te gustó y qué no. "Muy bueno, lo recomiendo" se publica, pero no suma. Nuestro equipo lee cada comentario antes de aprobar los mundipesos.',
     },
     {
       q: '¿Recibo lo mismo si mi opinión es negativa?',
@@ -37,7 +41,7 @@ const reviewQuestions = computed(() => {
     },
     {
       q: '¿Cuándo me los abonan?',
-      a: `Cuando aprobemos tu opinión y hayan pasado ${p.returnDays} días desde tu compra. Si devolviste el producto, no se abonan.`,
+      a: `Cuando aprobemos tu comentario y hayan pasado ${p.returnDays} días desde tu compra. Si devolviste el producto, no se abonan.`,
     },
     {
       q: '¿Hay un límite?',

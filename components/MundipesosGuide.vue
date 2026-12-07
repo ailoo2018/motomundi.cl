@@ -19,7 +19,7 @@ const program = useReviewProgram()
           <div>
             <strong>Opina sobre lo que compraste</strong>
             <p>
-              {{ formatMundipesos(program.commentPoints) }} con un comentario o {{ formatMundipesos(program.photoPoints) }}
+              {{ formatMundipesos(program.commentPoints) }} con un comentario útil de al menos {{ program.minCommentLength }} caracteres, o {{ formatMundipesos(program.photoPoints) }}
               si agregas una foto. Es lo mismo con 1 estrella o con 5.
             </p>
             <NuxtLink to="/account/reviews">
