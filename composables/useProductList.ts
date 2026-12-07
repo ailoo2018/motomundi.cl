@@ -1,7 +1,7 @@
 // composables/useProductList.ts
 
 const ARRAY_FACETS = ['brands', 'categories', 'tags', 'sizes', 'models', 'colors'] as const
-const SCALAR_FACETS = ['bike', 'collection', 'sword', 'orderBy', 'bikeManufacturer', 'bikeModel', 'bikeYear'] as const
+const SCALAR_FACETS = ['bike', 'collection', 'sword', 'orderBy', 'bikeManufacturer', 'bikeModel', 'bikeYear', 'tireSpec'] as const
 
 export const useProductList = (ops: { baseQuery?: any[] } = {}) => {
   const route = useRoute()
@@ -155,7 +155,22 @@ export const useProductList = (ops: { baseQuery?: any[] } = {}) => {
         }
       }
     }
-    const newQuery = [...map.values()]
+    const newQuery: any[] = [...map.values()]
+
+    // keep the tire finder selection, which is not part of the facet checkboxes
+    const tire = currentQuery.value.find((q: any) => q.type === 'tireSpec')
+    if (tire) newQuery.push(tire)
+
+    if (JSON.stringify(currentQuery.value) === JSON.stringify(newQuery)) return
+    await router.push({query: filtersToUrlQuery(newQuery, 1)})
+  }
+
+  // Tire finder: spec in the legacy "w{width}a{aspectRatio}r{rimSize}" format, parts may be empty
+  const tireSpec = computed(() => currentQuery.value.find((q: any) => q.type === 'tireSpec')?.value ?? null)
+
+  const setTireSpec = async (spec: string | null) => {
+    const newQuery = currentQuery.value.filter((q: any) => q.type !== 'tireSpec')
+    if (spec) newQuery.push({type: 'tireSpec', value: spec})
     if (JSON.stringify(currentQuery.value) === JSON.stringify(newQuery)) return
     await router.push({query: filtersToUrlQuery(newQuery, 1)})
   }
@@ -183,6 +198,8 @@ export const useProductList = (ops: { baseQuery?: any[] } = {}) => {
     title,
     setPage,
     orderBy,
+    tireSpec,
+    setTireSpec,
     loading: computed(() => pending.value || loading.value),
   }
 }

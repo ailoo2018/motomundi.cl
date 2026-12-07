@@ -3,6 +3,7 @@ import DesktopFilters from "@/views/pages/products/list/desktop-filters.vue"
 import ProductListItem from "@/views/pages/products/list/product-list-item.vue"
 import { useProductList } from "@/composables/useProductList.js"
 import MobileFilterDrawer from "@/views/pages/products/list/mobile-filter-drawer.vue"
+import TireFinder from "@/views/pages/products/list/tire-finder.vue"
 
 const props = defineProps({
 
@@ -27,7 +28,28 @@ const {
   applyFilters,
   filters,
   orderBy,
+  tireSpec,
+  setTireSpec,
 } = useProductList({ baseQuery: props.baseQuery })
+
+const route = useRoute()
+
+// single category of the list (from the friendly url or ?categories=), used by the tire finder
+const categoryId = computed(() => {
+  const base = props.baseQuery.find(q => q.type === "categories")?.values ?? []
+  const fromUrl = route.query.categories ? String(route.query.categories).split(",") : []
+  const ids = base.length ? base : fromUrl
+
+  return ids.length === 1 ? ids[0] : null
+})
+
+// the tire finder replaces the raw "tirespec" facet
+const visibleFilters = computed(() => {
+  if (!categoryId.value || !Array.isArray(filters.value))
+    return filters.value
+
+  return filters.value.filter(f => f.type !== "tirespec")
+})
 
 
 useSeoMeta({
@@ -70,9 +92,17 @@ const onFilter = filters => {
         </div>
         <!-- / page title -->
 
+        <TireFinder
+          v-if="categoryId"
+          :key="categoryId"
+          :category-id="categoryId"
+          :model-value="tireSpec"
+          @search="setTireSpec"
+        />
+
         <!-- filters (really is mobile and desktop -->
         <DesktopFilters
-          :filters="filters"
+          :filters="visibleFilters"
           @on-order-by="onOrderBy"
           @on-filter="onFilter"
         />
