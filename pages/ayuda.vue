@@ -91,8 +91,9 @@
                       style="font-size: 12px"
                     />
                   </template>
-                  <!-- Replace href with NuxtLink when routes are available -->
-                  <a href="#" class="link-item" @click.prevent>{{ link }}</a>
+                  <NuxtLink v-if="routes[link]" :to="routes[link]" class="link-item">{{ link }}</NuxtLink>
+                  <!-- Add the route to "routes" when the page is available -->
+                  <a v-else href="#" class="link-item" @click.prevent>{{ link }}</a>
                 </v-list-item>
               </v-list>
             </v-card-text>
@@ -183,6 +184,10 @@ interface HelpCategory {
 // ---------------------------------------------------------------------------
 const searchQuery = ref<string>('')
 
+const routes: Record<string, string> = {
+  'Mundipesos: cómo sumar y canjear': '/informacion/mundipesos',
+}
+
 const categories = ref<HelpCategory[]>([
   {
     title: 'Tu Pedido y Envío',
@@ -208,7 +213,7 @@ const categories = ref<HelpCategory[]>([
     icon: 'tabler-user-star',
     links: [
       'Registro de usuarios',
-      'FAQ Mundipesos',
+      'Mundipesos: cómo sumar y canjear',
       'Nuestros códigos promocionales',
       'Garantía de precio mínimo',
     ],

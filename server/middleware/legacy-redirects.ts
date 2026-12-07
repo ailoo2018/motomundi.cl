@@ -49,7 +49,15 @@ export default defineEventHandler(async (event) => {
 
     setCookie(event, 'user_id', data.userId)
     setCookie(event, 'accessToken', data.accessToken)
-    return sendRedirect(event, `/account/reviews`, 302)
+
+    // Open the product from the email, with the star the customer tapped. Nothing is saved until they submit.
+    const params = new URLSearchParams()
+    const productId = Number(query.prodId)
+    const rating = Number(query.rating)
+    if (Number.isInteger(productId) && productId > 0) params.set('productId', String(productId))
+    if ([1, 2, 3, 4, 5].includes(rating)) params.set('rating', String(rating))
+
+    return sendRedirect(event, `/account/reviews?${params}`, 302)
   }
 
   // Block non-page paths immediately

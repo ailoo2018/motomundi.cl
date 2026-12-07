@@ -154,6 +154,7 @@ const getTotalPoints = () => {
             <div class="motocoins-claim__info">
               <span class="motocoins-claim__amount">
                 Acumula <strong style="font-weight: 500">{{ convert( cart.points, { decimal: 0} ) }} mundipesos</strong> con esta compra.
+                <NuxtLink to="/informacion/mundipesos" style="text-decoration: underline">Cómo funcionan</NuxtLink>
               </span>
             </div>
           </div>

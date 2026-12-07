@@ -54,6 +54,14 @@
           </li>
           <li>
             <NuxtLink
+              to="/informacion/mundipesos"
+              class="mtc-link"
+            >
+              Mundipesos
+            </NuxtLink>
+          </li>
+          <li>
+            <NuxtLink
               to="/informacion/guia-de-tallas"
               class="mtc-link"
             >

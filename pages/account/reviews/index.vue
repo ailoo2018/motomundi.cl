@@ -11,7 +11,13 @@ definePageMeta({
 
 
 // ─── State ───────────────────────────────────────────────────
-const expandedId = ref(null)
+const route = useRoute()
+const program = useReviewProgram()
+
+// The review email and the product page link straight to a product
+const linkedProductId = Number(route.query.productId) || null
+const linkedRating = Math.min(5, Math.max(0, Number(route.query.rating) || 0))
+const expandedId = ref(linkedProductId)
 const hoverRating = ref(0)
 const snackbar = ref(false)
 const loading = ref(false)
@@ -47,15 +53,43 @@ const averageRating = computed(() => {
   if (!reviewedProducts.value?.length) return '—'
   const avg = reviewedProducts.value.reduce((s, p) => s + p.review.rating, 0) / reviewedProducts.value.length
   
-  return avg.toFixed(1)
+  return (avg / 2).toFixed(1) // stored from 0 to 10
 })
 
-const onRated = () => {
+const onRated = async () => {
+  expandedId.value = null
+  snackbar.value = true
   loading.value = true
   try {
-    refresh()
+    await refresh()
   }finally{
     loading.value = false
+  }
+}
+
+const linkedIsPending = computed(() => pendingProducts.value?.some(p => p.id === linkedProductId))
+const linkedIsReviewed = computed(() => reviewedProducts.value?.some(p => p.product?.id === linkedProductId))
+
+onMounted(() => {
+  if (linkedIsPending.value)
+    document.getElementById(`pending-${linkedProductId}`)?.scrollIntoView({ block: 'start' })
+})
+
+const stateLabels = ['En revisión', 'No publicada', 'Publicada']
+
+const pointsText = ({ status, points }) => {
+  const p = program.value
+
+  switch (status) {
+  case 'AWARDED': return `Te abonamos ${formatMundipesos(points)} mundipesos.`
+  case 'PENDING': return `Puedes sumar ${formatMundipesos(points)} mundipesos. Los abonamos cuando aprobemos tu opinión y hayan pasado ${p.returnDays} días desde tu compra.`
+  case 'STARS_ONLY': return 'Solo con estrellas no se suman mundipesos.'
+  case 'NO_PURCHASE': return 'No sumó mundipesos: no encontramos la compra a tu nombre.'
+  case 'RETURNED': return 'No sumó mundipesos: el producto fue devuelto.'
+  case 'DUPLICATE_PRODUCT': return 'No sumó mundipesos: ya los recibiste por este modelo.'
+  case 'ORDER_LIMIT': return `No sumó mundipesos: el máximo es de ${p.maxPerOrder} productos por compra.`
+  case 'YEAR_LIMIT': return `No sumó mundipesos: el máximo es de ${p.maxPerYear} productos por año.`
+  default: return ''
   }
 }
 
@@ -72,29 +106,8 @@ function toggleTag(product, field, tag) {
   else product[field].splice(idx, 1)
 }
 
-function submitReview(product) {
-  reviewedProducts.value.unshift({
-    id: product.id + 1000,
-    name: product.name,
-    category: product.category,
-    image: product.image,
-    orderId: product.orderId,
-    review: {
-      rating: product.draftRating,
-      title: product.draftTitle || 'Mi reseña',
-      body: product.draftBody,
-      date: new Date().toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: 'numeric' }),
-      helpful: 0,
-      pros: product.selectedProTags,
-      cons: product.selectedConTags,
-    },
-  })
-  pendingProducts.value = pendingProducts.value.filter(p => p.id !== product.id)
-  expandedId.value = null
-  snackbar.value = true
-}
-
 const deleteReview = async id => {
+  if (!window.confirm('¿Eliminar esta opinión? No podrás recuperarla.')) return
 
   await $fetch("/api/account/reviews/" + id, {
     method: "DELETE",
@@ -151,6 +164,25 @@ const deleteReview = async id => {
       max-width="1100"
       class="px-2 pb-10"
     >
+      <p
+        v-if="linkedProductId && !linkedIsPending"
+        class="reviews-notice"
+        role="status"
+      >
+        {{ linkedIsReviewed
+          ? 'Ya opinaste sobre este producto. Puedes ver tu opinión más abajo.'
+          : 'No encontramos una compra de este producto en tu cuenta, por lo que no puedes opinar sobre él.' }}
+      </p>
+
+      <p
+        v-if="program.enabled"
+        class="reviews-notice"
+      >
+        <strong>Suma {{ formatMundipesos(program.commentPoints) }} mundipesos con un comentario, o {{ formatMundipesos(program.photoPoints) }} si agregas una foto.</strong>
+        Es lo mismo con 1 estrella o con 5.
+        <NuxtLink to="/informacion/mundipesos">Cómo funciona</NuxtLink>
+      </p>
+
       <!-- Stats Bar -->
       <div class="stats-bar mb-8">
         <div class="stat-item">
@@ -241,6 +273,7 @@ const deleteReview = async id => {
         >
           <div
             v-for="product in pendingProducts"
+            :id="`pending-${product.id}`"
             :key="product.id"
             class="product-card pending-card"
             :class="{ 'is-expanded': expandedId === product.id }"
@@ -335,6 +368,7 @@ const deleteReview = async id => {
                 :product="product.product"
                 :invoice-id="product.invoiceId"
                 :product-item-id="product.productItemId"
+                :initial-rating="product.id === linkedProductId ? linkedRating : 0"
                 @on-rated="onRated"
                 @on-cancel="toggleExpand(product.id)"
               />
@@ -362,10 +396,10 @@ const deleteReview = async id => {
               d="M0 0h24v24H0z"
               fill="none"
             /><path d="M5 12l5 5l10 -10" /></svg>
-            Publicadas
+            Enviadas
           </div>
           <h2 class="section-title">
-            Reseñas publicadas
+            Mis opiniones
           </h2>
           <p class="section-desc">
             Tu historial de reseñas en Motomundi
@@ -391,7 +425,7 @@ const deleteReview = async id => {
             d="M0 0h24v24H0z"
             fill="none"
           /><path d="M12 17.75l-6.172 3.245l1.179 -6.873l-5 -4.867l6.9 -1l3.086 -6.253l3.086 6.253l6.9 1l-5 4.867l1.179 6.873z" /></svg>
-          <p>Aún no has publicado ninguna reseña.</p>
+          <p>Aún no has enviado ninguna opinión.</p>
         </div>
 
         <div
@@ -400,7 +434,7 @@ const deleteReview = async id => {
         >
           <div
             v-for="product in reviewedProducts"
-            :key="product.id"
+            :key="product.review.id"
             class="reviewed-card"
           >
             <div class="reviewed-product-side">
@@ -415,13 +449,10 @@ const deleteReview = async id => {
 
 
               <div class="reviewed-product-info">
-                <span class="product-category">{{ product.product.parentCategories[0].name }}</span>
+                <span class="product-category">{{ product.product.parentCategories?.[0]?.name }}</span>
                 <h3 class="reviewed-name">
                   {{ product.product.fullName }}
                 </h3>
-                <span class="order-num">Pedido #{{ product.invoiceNumber }}</span>
-
-
                 <div
                   class="purchase-badge"
                   style="position:relative"
@@ -472,9 +503,13 @@ const deleteReview = async id => {
                     d="M0 0h24v24H0z"
                     fill="none"
                   /><path d="M7 11v8a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1v-7a1 1 0 0 1 1 -1h3a4 4 0 0 0 4 -4v-1a2 2 0 0 1 4 0v5h3a2 2 0 0 1 2 2l-1 5a2 3 0 0 1 -2 2h-7a3 3 0 0 1 -3 -3" /></svg>
-                  {{ product.review?.likes }} útil
+                  {{ product.review?.likes || 0 }} útil
                 </div>
               </div>
+              <p class="review-status">
+                <strong>{{ stateLabels[product.review?.state] }}</strong>
+                <span v-if="product.review?.points"> · {{ pointsText(product.review.points) }}</span>
+              </p>
               <h4 class="review-title">
                 {{ product.review?.title }}
               </h4>
@@ -545,24 +580,6 @@ const deleteReview = async id => {
                 >− {{ t }}</span>
               </div>
               <div class="reviewed-actions">
-                <button class="action-link edit-link">
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  ><path
-                    stroke="none"
-                    d="M0 0h24v24H0z"
-                    fill="none"
-                  /><path d="M7 7h-1a2 2 0 0 0 -2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2 -2v-1" /><path d="M20.385 6.585a2.1 2.1 0 0 0 -2.97 -2.97l-8.415 8.385v3h3l8.385 -8.415z" /></svg>
-                  Editar
-                </button>
                 <button
                   class="action-link delete-link"
                   @click="deleteReview(product.review.id)"
@@ -594,7 +611,7 @@ const deleteReview = async id => {
     <!-- Success Snackbar -->
     <VSnackbar
       v-model="snackbar"
-      :timeout="3000"
+      :timeout="6000"
       color="success"
       location="bottom right"
       rounded="lg"
@@ -615,7 +632,7 @@ const deleteReview = async id => {
           d="M0 0h24v24H0z"
           fill="none"
         /><path d="M5 12l5 5l10 -10" /></svg>
-        ¡Reseña publicada con éxito!
+        ¡Gracias! Recibimos tu opinión y la publicaremos cuando sea aprobada.
       </div>
     </VSnackbar>
   </VContainer>
@@ -661,6 +678,22 @@ const deleteReview = async id => {
   font-size: 0.95rem;
   margin: 0;
   padding-left: 52px;
+}
+
+.reviews-notice {
+  background: #f7f7f7;
+  border-left: 3px solid #d6001c;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+}
+.reviews-notice a {
+  color: #b5001a;
+  text-decoration: underline;
+}
+.review-status {
+  color: #475569;
+  font-size: 0.88rem;
+  margin: 8px 0;
 }
 
 /* ─── Stats Bar ────────────────────────────────────── */

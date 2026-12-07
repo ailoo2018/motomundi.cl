@@ -39,6 +39,8 @@ function formatName(str) {
   return formattedWords.join(" ")
 }
 
+const program = useReviewProgram()
+
 const reviews = ref([])
 const loading = ref(false)
 const hasNextPage = ref(false)
@@ -326,6 +328,23 @@ if (import.meta.client) {
             lg="9"
             class="col-lg-offset-1"
           >
+            <div
+              v-if="program.enabled"
+              class="review-invite"
+            >
+              <div>
+                <strong>¿Compraste este producto?</strong>
+                Cuéntanos lo bueno y lo malo, y suma hasta {{ formatMundipesos(program.photoPoints) }} mundipesos.
+                <NuxtLink to="/informacion/mundipesos">Cómo funciona</NuxtLink>
+              </div>
+              <VBtn
+                :to="`/account/reviews?productId=${product.id}`"
+                color="#000"
+                rounded="0"
+              >
+                Escribir opinión
+              </VBtn>
+            </div>
             <div class="review-filters">
               <button
                 :class="{'selected': ratingCriteria.selected == 'TODOS'}"
@@ -426,6 +445,12 @@ if (import.meta.client) {
                         <use href="/content/svg/motomundi.svg#i-ratings-es"/>
                       </svg>
                     </h4>
+                    <p
+                      v-if="review.receivedPoints"
+                      class="review-disclosure"
+                    >
+                      Compra verificada · Recibió mundipesos por opinar
+                    </p>
                     <p>
                       {{ review.comment }}
                     </p>
@@ -965,3 +990,29 @@ if (import.meta.client) {
 }
 </style>
 
+<style scoped>
+.review-invite {
+  align-items: center;
+  border-left: 3px solid #d6001c;
+  background: #f7f7f7;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  justify-content: space-between;
+  margin-bottom: 20px;
+  padding: 14px 16px;
+}
+
+.review-invite > div { flex: 1 1 260px; }
+
+.review-invite a:not(.v-btn) {
+  color: #b5001a;
+  text-decoration: underline;
+}
+
+.review-disclosure {
+  color: #5c6470;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+</style>

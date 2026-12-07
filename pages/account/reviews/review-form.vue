@@ -6,6 +6,7 @@ const props = defineProps({
   product: { type: Object, default: () => null },
   invoiceId: { type: Number, default: 0 },
   productItemId: { type: Number, default: () => null },
+  initialRating: { type: Number, default: 0 },
 })
 
 const emit = defineEmits(["on-cancel", "on-rated"])
@@ -16,7 +17,7 @@ const title = ref('')
 const opinion = ref('')
 const youtubeUrl = ref('')
 const termsAccepted = ref(false)
-const rating = ref(0)
+const rating = ref(props.initialRating)
 const images = ref([])
 const isSubmitting = ref(false)
 const youtubeThumbnail = ref('')
@@ -24,9 +25,17 @@ const error = ref()
 const showErrorSnackbar = ref(false)
 const isRatingError = ref(false)
 
+// Mundipesos this review would earn as it stands. The rating never changes them.
+const program = useReviewProgram()
+
+const earned = computed(() => {
+  if (!opinion.value?.trim()) return 0
+
+  return images.value.length > 0 ? program.value.photoPoints : program.value.commentPoints
+})
+
 // Validation Rules
 const rules = {
-  required: (v: any) => !!v || 'Este campo es obligatorio',
   rating: (v: number) => v > 0 || 'Por favor, selecciona una puntuación',
   terms: (v: boolean) => !!v || 'Debes aceptar los términos y condiciones',
 }
@@ -47,19 +56,43 @@ const triggerUpload = () => {
   if (input) input.click()
 }
 
-const handleFileChange = (event: any) => {
-  const files = Array.from(event.target.files) as File[]
+const MAX_FILE_SIZE = 2 * 1024 * 1024
 
-  files.forEach(file => {
-    if (file.size > 2 * 1024 * 1024) {
-      alert("Archivo muy grande. Máximo 2MB.")
-      return
-    }
-    if (images.value.length < 10) {
-      images.value.push({ file, url: URL.createObjectURL(file) })
-    }
-  })
+// Phone photos are usually over the 2 MB limit, so they are reduced here before uploading
+const preparePhoto = async (file: File): Promise<File | null> => {
+  const isAccepted = ['image/jpeg', 'image/png', 'image/gif'].includes(file.type)
+  if (isAccepted && file.size <= MAX_FILE_SIZE) return file
+
+  try {
+    const bitmap = await createImageBitmap(file)
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement('canvas')
+
+    canvas.width = Math.round(bitmap.width * scale)
+    canvas.height = Math.round(bitmap.height * scale)
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85))
+    if (!blob || blob.size > MAX_FILE_SIZE) return null
+
+    return new File([blob], `${file.name.replace(/\.[^.]*$/, '')}.jpg`, { type: 'image/jpeg' })
+  } catch {
+    return null
+  }
+}
+
+const handleFileChange = async (event: any) => {
+  const files = Array.from(event.target.files) as File[]
   event.target.value = ''
+
+  for (const original of files) {
+    const file = await preparePhoto(original)
+
+    if (!file)
+      error.value = `No pudimos usar la foto "${original.name}". Prueba con una en formato JPG o PNG.`
+    else if (images.value.length < 10)
+      images.value.push({ file, url: URL.createObjectURL(file) })
+  }
 }
 
 const removeImage = (index: number) => {
@@ -123,6 +156,7 @@ const sendProductReviews = async () => {
   //  navigateTo('/account/reviews-success')
   } catch (e) {
     console.error("Submission failed", e)
+    error.value = "No pudimos enviar tu opinión. Inténtalo de nuevo."
   } finally {
     isSubmitting.value = false
   }
@@ -155,10 +189,9 @@ const sendProductReviews = async () => {
 
       <AppTextField
         v-model="title"
-        label="Título de tu reseña"
+        label="Título de tu reseña (opcional)"
         placeholder="Resume tu experiencia..."
         persistent-placeholder
-        :rules="[rules.required]"
         counter="80"
         maxlength="80"
         class="mb-4"
@@ -166,10 +199,9 @@ const sendProductReviews = async () => {
 
       <AppTextarea
         v-model="opinion"
-        label="Tu reseña"
-        placeholder="¿Qué te pareció el producto?"
+        label="Tu reseña (opcional)"
+        placeholder="Cuéntanos lo bueno y lo malo: talla, comodidad, uso real..."
         persistent-placeholder
-        :rules="[rules.required]"
         counter="600"
         maxlength="600"
         rows="4"
@@ -204,7 +236,7 @@ const sendProductReviews = async () => {
 
 
       <div class="mb-6">
-        <label class="form-label">Imágenes (Máx 10)</label>
+        <label class="form-label">Fotos tuyas del producto (opcional, máx. 10)</label>
         <VFileInput
           ref="fileInput"
           class="d-none"
@@ -224,11 +256,24 @@ const sendProductReviews = async () => {
             <VImg :src="img.url" cover aspect-ratio="1" class="rounded border" />
           </VCol>
           <VCol v-if="images.length < 10" cols="6" md="3">
-            <div class="upload-placeholder" @click="triggerUpload">
+            <button type="button" class="upload-placeholder" aria-label="Agregar fotos" @click="triggerUpload">
               <VIcon icon="tabler-camera-plus" size="32" />
-            </div>
+            </button>
           </VCol>
         </VRow>
+      </div>
+
+      <div v-if="program.enabled" class="earn" aria-live="polite">
+        <strong v-if="earned">Con esta opinión puedes sumar {{ formatMundipesos(earned) }} mundipesos.</strong>
+        <strong v-else>Agrega un comentario y suma {{ formatMundipesos(program.commentPoints) }} mundipesos.</strong>
+        <span v-if="images.length === 0"> Con una foto tuya del producto serían {{ formatMundipesos(program.photoPoints) }}.</span>
+        <span v-else-if="!earned"> Con tu foto serían {{ formatMundipesos(program.photoPoints) }}.</span>
+        <p>
+          Es lo mismo con 1 estrella o con 5. Los abonamos cuando aprobemos tu opinión y hayan pasado
+          {{ program.returnDays }} días desde tu compra. Máximo {{ program.maxPerOrder }} productos por compra y
+          {{ program.maxPerYear }} al año.
+          <NuxtLink to="/informacion/mundipesos" target="_blank">Ver condiciones</NuxtLink>
+        </p>
       </div>
 
       <VCheckbox
@@ -252,7 +297,7 @@ const sendProductReviews = async () => {
           color="primary"
           :loading="isSubmitting"
         >
-          Publicar reseña
+          Enviar opinión
         </VBtn>
       </div>
     </VForm>
@@ -274,7 +319,23 @@ const sendProductReviews = async () => {
 </template>
 
 <style scoped>
+.earn {
+  background: #fff;
+  border-left: 3px solid #d6001c;
+  margin-bottom: 20px;
+  padding: 12px 16px;
+}
+.earn p {
+  color: #475569;
+  font-size: 0.85rem;
+  margin: 6px 0 0;
+}
+.earn a {
+  color: #b5001a;
+  text-decoration: underline;
+}
 .upload-placeholder {
+  width: 100%;
   border: 2px dashed #ddd;
   aspect-ratio: 1;
   display: flex;

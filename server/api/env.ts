@@ -23,7 +23,7 @@ export default defineEventHandler(async event => {
       myip: myip,
       NODE_ENV: process.env.NODE_ENV,
       WEBPAY_COMMERCE_CODE: process.env.WEBPAY_COMMERCE_CODE,
-      MERCADO_PAGO_ACCESS_TOKEN: process.env.MERCADO_PAGO_ACCESS_TOKEN,
+  //    MERCADO_PAGO_ACCESS_TOKEN: process.env.MERCADO_PAGO_ACCESS_TOKEN,
 
 
       nodeEnv: process.env.NODE_ENV,
@@ -41,7 +41,7 @@ export default defineEventHandler(async event => {
       accessToken: token,
       wishlist: wishList,
       dlocalApiUrl,
-      dlocalApiKey,
+    //  dlocalApiKey,
       userId,
       wuid,
       baseUrl,

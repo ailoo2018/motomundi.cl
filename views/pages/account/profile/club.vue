@@ -11,8 +11,7 @@ const props = defineProps({
   <section class="profile__club">
     <h1>Club Motomundi</h1>
     <p>
-      Tu pasión por las motos convertida en <strong>descuentos, ventajas y
-        experiencias únicas</strong>.
+      Suma con tus compras y <strong>canjea en nuestras tiendas</strong>.
     </p>
     <div class="motocoins-card">
       <div class="motocoins-card__header">
@@ -28,17 +27,17 @@ const props = defineProps({
       </div>
       <div class="motocoins-card__info">
         <strong>
-          <span class="motocoins-quantity">{{ formatMoney(user.points) }}</span>
+          <span class="motocoins-quantity">{{ formatMundipesos(user.points) }}</span>
           mundipesos</strong>
-        <span class="motocoins-conversion">({{formatNumber(user.points)}})</span>
+        <span class="motocoins-conversion d-block">1 mundipeso = $1</span>
       </div>
     </div>
     <VBtn
       rounded="0"
       color="#000"
-      @click="navigateTo('/account/club-mi-motomundi')"
+      @click="navigateTo('cls')"
     >
-      Aprovecha las ventajas
+      Ver movimientos y cómo canjear
     </VBtn>
   </section>
 </template>

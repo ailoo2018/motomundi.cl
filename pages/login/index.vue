@@ -9,9 +9,14 @@ useHead({
   title: 'Login',
 })
 
+const route = useRoute()
+
 const onLoggedIn = async () => {
   console.log("index.vue::onLoggedIn")
-  await navigateTo("/account/profile")
+
+  // Only account pages, so a crafted link can't send the customer to another site
+  const redirect = String(route.query.redirect || "")
+  await navigateTo(/^\/(account|cuenta)\//.test(redirect) ? redirect : "/account/profile")
 }
 </script>
 

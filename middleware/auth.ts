@@ -8,6 +8,6 @@ export default defineNuxtRouteMiddleware((to, from) => {
   if (to.path === '/login') return
 
   if (!isAuthenticated) {
-    return navigateTo('/login')
+    return navigateTo({ path: '/login', query: { redirect: to.fullPath } })
   }
 })
