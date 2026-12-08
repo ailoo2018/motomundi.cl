@@ -4,6 +4,7 @@ import ProductListItem from "@/views/pages/products/list/product-list-item.vue"
 import { useProductList } from "@/composables/useProductList.js"
 import MobileFilterDrawer from "@/views/pages/products/list/mobile-filter-drawer.vue"
 import TireFinder from "@/views/pages/products/list/tire-finder.vue"
+import CategoryTabs from "@/views/pages/products/list/category-tabs.vue"
 
 const props = defineProps({
 
@@ -92,6 +93,8 @@ const onFilter = filters => {
         </div>
         <!-- / page title -->
 
+        <!-- sibling categories as tabs (Cascos | Chaquetas | ... | Más) -->
+
         <TireFinder
           v-if="categoryId"
           :key="categoryId"
@@ -106,6 +109,13 @@ const onFilter = filters => {
           @on-order-by="onOrderBy"
           @on-filter="onFilter"
         />
+
+        <CategoryTabs
+          v-if="categoryId"
+          :key="`category-tabs-${categoryId}`"
+          :category-id="categoryId"
+        />
+
       </div>
       <section class="pa-1 results-list ">
         <div
@@ -147,7 +157,8 @@ const onFilter = filters => {
 
 <style scoped scss>
 .container {
-  inline-size: 95%;
+  /*inline-size: 95%;*/
+  padding: 0 15px;
   margin-block: 0;
   margin-inline: auto;
   max-inline-size: 1280px;

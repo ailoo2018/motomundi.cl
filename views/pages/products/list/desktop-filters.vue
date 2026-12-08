@@ -34,6 +34,7 @@ watch(props.filters, (value, oldValue) => {
 
 
 const sorts = [
+  { id: "motomundi", name: "Orden: Motomundi" },
   { id: "name:asc", name: "Orden: Marca" },
   { id: "newest:asc", name: "Orden: Novedades" },
   { id: "bestseller", name: "Orden: Más Vendidos" },
@@ -41,7 +42,10 @@ const sorts = [
   { id: "price:desc", name: "Orden: Precio Más a Menos" },
 ]
 
-orderBy.value = sorts[0]
+// keep the selected order after a reload (?orderBy= in the url); default "Orden: Motomundi"
+const route = useRoute()
+
+orderBy.value = sorts.find(s => s.id === route.query.orderBy) ?? sorts[0]
 
 const isShowFilters = ref(false)
 
