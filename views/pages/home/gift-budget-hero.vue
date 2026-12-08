@@ -1,5 +1,5 @@
 <script setup>
-import { NuxtLink } from '#components'
+import {NuxtLink} from '#components'
 
 defineProps({
   // Optional CMS widget payload (kept for compatibility with the home componentMap)
@@ -19,7 +19,7 @@ const budgets = [
     amount: '$29.990',
     post: 'o menos',
     url: 'regalos-29990-o-menos',
-    query: { maxPrice: 29990 },
+    query: {maxPrice: 29990},
   },
   {
     key: '30-70',
@@ -27,7 +27,7 @@ const budgets = [
     amount: '$30.000',
     url: 'regalos-30000-a-69990',
     post: 'a $69.990',
-    query: { minPrice: 30000, maxPrice: 69990 },
+    query: {minPrice: 30000, maxPrice: 69990},
   },
   {
     key: '70-100',
@@ -35,14 +35,14 @@ const budgets = [
     url: 'regalos-70000-a-99990',
     amount: '$70.000',
     post: 'a $99.990',
-    query: { minPrice: 70000, maxPrice: 99990 },
+    query: {minPrice: 70000, maxPrice: 99990},
   },
   {
     key: 'premium',
     pre: 'Regalos sobre',
     amount: '$100.000',
     url: 'regalos-sobre-100000',
-    query: { minPrice: 100000 },
+    query: {minPrice: 100000},
     premium: true,
   },
 ]
@@ -53,8 +53,8 @@ const budgets = [
     class="gb-hero"
     aria-labelledby="gb-hero-title"
   >
-    <div class="gb-hero__bg" />
-    <div class="gb-hero__accent-bar" />
+    <div class="gb-hero__bg"/>
+    <div class="gb-hero__accent-bar"/>
 
     <div class="gb-hero__inner">
       <header class="gb-hero__header">
@@ -68,7 +68,8 @@ const budgets = [
         </h2>
 
         <p class="gb-hero__sub">
-          Encuentra el regalo perfecto para quien vive en dos ruedas. Elige cuánto quieres gastar y nosotros te mostramos las mejores opciones.
+          Encuentra el regalo perfecto para quien vive en dos ruedas. Elige cuánto quieres gastar y nosotros te
+          mostramos las mejores opciones.
         </p>
       </header>
 
@@ -159,7 +160,7 @@ const budgets = [
       </ul>
     </div>
 
-    <div class="gb-hero__accent-bar gb-hero__accent-bar--bottom" />
+    <div class="gb-hero__accent-bar gb-hero__accent-bar--bottom"/>
   </section>
 </template>
 
@@ -183,7 +184,7 @@ const budgets = [
 /* festive background (lights, gifts, snow): public/cms/home/gift-budget-bg.svg */
 .gb-hero__bg {
   position: absolute;
-  background: url('/cms/home/gift-budget-bg.svg?v=2') center top / cover no-repeat;
+  background: url('https://lh3.googleusercontent.com/d/11VEQFZHF9Y9TS75NO-xxXapyjnRh9H5-') center top / cover no-repeat;
   inset: 0;
 }
 
@@ -432,13 +433,24 @@ const budgets = [
 
 @media (prefers-reduced-motion: reduce) {
   .gb-tile,
-  .gb-tile__cta svg { transition: none; }
+  .gb-tile__cta svg {
+    transition: none;
+  }
 
   .gb-tile:hover,
-  .gb-tile:focus-visible { transform: none; }
+  .gb-tile:focus-visible {
+    transform: none;
+  }
 }
 
 /* ── RESPONSIVE ────────────────────────────────────────────────── */
+@media (min-width: 1100px) {
+  .gb-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 50%;
+  }
+
+}
 @media (max-width: 1100px) {
   .gb-tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
