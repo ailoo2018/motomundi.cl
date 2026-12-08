@@ -44,7 +44,8 @@ export default defineEventHandler(async event => {
     console.error('Stack trace:', error.stack)
     throw createError({
       statusCode: error.statusCode || 500,
-      message: error.message || 'Failed to submit review',
+      // w3 answers validation problems (e.g. a required question) as {error: '...'} for the customer
+      message: error.data?.error || error.message || 'Failed to submit review',
     })
   }
 })

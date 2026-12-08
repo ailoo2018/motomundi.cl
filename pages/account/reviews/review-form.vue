@@ -25,6 +25,43 @@ const error = ref()
 const showErrorSnackbar = ref(false)
 const isRatingError = ref(false)
 
+// Product-specific questions (review templates, managed in the admin). templateId 0 = none.
+const reviewForm = ref<any>(null)
+const answers = reactive<Record<number, any>>({})
+const profileValues = reactive<Record<number, any>>({})
+const missingDimensionId = ref<number | null>(null)
+
+const dimensions = computed(() => reviewForm.value?.dimensions || [])
+const profileAttributes = computed(() => reviewForm.value?.profileAttributes || [])
+const hasTemplate = computed(() => (reviewForm.value?.templateId || 0) > 0)
+
+const scaleOf = (d: any) => {
+  const values = []
+  for (let v = d.minValue; v <= d.maxValue; v++) values.push(v)
+
+  return values
+}
+
+const isAnswered = (v: any) => v !== null && v !== undefined && v !== '' && !(typeof v === 'string' && !v.trim())
+
+const loadReviewForm = async () => {
+  try {
+    reviewForm.value = await $fetch('/api/reviews/form', {
+      query: { productId: props.product?.id, productItemId: props.productItemId || undefined },
+    })
+    for (const a of profileAttributes.value) {
+      if (a.value)
+        profileValues[a.id] = a.typeName === 'Select' ? a.value.optionId : a.value.textValue
+    }
+  } catch (e) {
+    // without the form the classic review still works; the server then skips the questions
+    console.error('Could not load the review questions', e)
+    reviewForm.value = null
+  }
+}
+
+onMounted(loadReviewForm)
+
 // Mundipesos this review would earn as it stands. The rating never changes them.
 const program = useReviewProgram()
 
@@ -139,6 +176,16 @@ const sendProductReviews = async () => {
 
   if (!valid) return
 
+  missingDimensionId.value = null
+  const missing = dimensions.value.find((d: any) => d.isRequired && !isAnswered(answers[d.id]))
+  if (missing) {
+    missingDimensionId.value = missing.id
+    document.getElementById(`dim-${missing.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    error.value = `Por favor responde: ${missing.name}`
+    showErrorSnackbar.value = true
+    return
+  }
+
   isSubmitting.value = true
 
   try {
@@ -151,6 +198,22 @@ const sendProductReviews = async () => {
     formData.append('comment', opinion.value)
     formData.append('videoUrl', youtubeUrl.value)
 
+    if (hasTemplate.value) {
+      formData.append('answers', JSON.stringify(dimensions.value
+        .filter((d: any) => isAnswered(answers[d.id]))
+        .map((d: any) => ({
+          dimensionId: d.id,
+          optionId: d.typeName === 'Select' ? answers[d.id] : null,
+          ratingValue: ['Rating', 'Range', 'Number'].includes(d.typeName) ? Number(answers[d.id]) : null,
+          textValue: d.typeName === 'Text' ? answers[d.id] : null,
+        }))))
+      formData.append('profile', JSON.stringify(profileAttributes.value.map((a: any) => ({
+        attributeId: a.id,
+        optionId: a.typeName === 'Select' ? (profileValues[a.id] || null) : null,
+        textValue: a.typeName === 'Select' ? null : (profileValues[a.id] ?? null),
+      }))))
+    }
+
     images.value.forEach((img) => formData.append(`images`, img.file))
 
     await $fetch('/api/reviews/add', { method: 'POST', body: formData })
@@ -159,7 +222,10 @@ const sendProductReviews = async () => {
   //  navigateTo('/account/reviews-success')
   } catch (e) {
     console.error("Submission failed", e)
-    error.value = "No pudimos enviar tu opinión. Inténtalo de nuevo."
+    // 400 = the server rejected an answer (for example a required question): show its message
+    error.value = e?.statusCode === 400 && e?.data?.message
+      ? e.data.message
+      : "No pudimos enviar tu opinión. Inténtalo de nuevo."
   } finally {
     isSubmitting.value = false
   }
@@ -226,6 +292,108 @@ const sendProductReviews = async () => {
           <span v-else>Escribe al menos {{ program.minCommentLength }} caracteres para sumar mundipesos</span>
           <span v-if="opinion?.length >= 500">{{ opinion.length }} / 600</span>
         </div>
+      </div>
+
+      <!-- Product-specific questions (review template) -->
+      <div v-if="dimensions.length" class="template-questions mb-6">
+        <div class="template-questions__title">Cuéntanos más sobre este producto</div>
+
+        <div
+          v-for="d in dimensions"
+          :id="`dim-${d.id}`"
+          :key="d.id"
+          class="dimension"
+          :class="{ 'has-error': missingDimensionId === d.id && !isAnswered(answers[d.id]) }"
+        >
+          <label class="form-label d-block mb-1">
+            {{ d.name }}<span v-if="d.isRequired" class="text-error"> *</span>
+          </label>
+
+          <VRating
+            v-if="d.typeName === 'Rating' && d.minValue === 1"
+            v-model="answers[d.id]"
+            :length="d.maxValue"
+            color="primary"
+            density="compact"
+            hover
+          />
+
+          <div v-else-if="d.typeName === 'Rating' || d.typeName === 'Range'" class="meter">
+            <div class="meter__steps" role="radiogroup" :aria-label="d.name">
+              <button
+                v-for="v in scaleOf(d)"
+                :key="v"
+                type="button"
+                role="radio"
+                :aria-checked="answers[d.id] === v"
+                :aria-label="`${v} de ${d.maxValue}`"
+                class="meter__step"
+                :class="{ 'is-filled': d.typeName === 'Rating' ? answers[d.id] >= v : answers[d.id] === v }"
+                @click="answers[d.id] = answers[d.id] === v ? null : v"
+              >
+                <span v-if="d.typeName === 'Rating'">{{ v }}</span>
+              </button>
+            </div>
+            <div v-if="d.minLabel || d.maxLabel" class="meter__labels">
+              <span>{{ d.minLabel }}</span>
+              <span>{{ d.maxLabel }}</span>
+            </div>
+          </div>
+
+          <VChipGroup
+            v-else-if="d.typeName === 'Select'"
+            v-model="answers[d.id]"
+            selected-class="text-primary"
+            column
+          >
+            <VChip v-for="o in d.options" :key="o.id" :value="o.id" variant="outlined" filter>
+              {{ o.label }}
+            </VChip>
+          </VChipGroup>
+
+          <AppTextarea
+            v-else-if="d.typeName === 'Text'"
+            v-model="answers[d.id]"
+            rows="2"
+            maxlength="1000"
+            auto-grow
+          />
+
+          <AppTextField
+            v-else-if="d.typeName === 'Number'"
+            v-model="answers[d.id]"
+            type="number"
+            :min="d.minValue"
+            :max="d.maxValue"
+            style="max-width: 160px"
+          />
+        </div>
+      </div>
+
+      <!-- About the reviewer: saved to the customer and reused in their next reviews -->
+      <div v-if="profileAttributes.length" class="template-questions mb-6">
+        <div class="template-questions__title">Sobre ti</div>
+        <p class="template-questions__hint">Ayuda a otros a comparar con su caso. Lo guardamos para tus próximas reseñas.</p>
+        <VRow>
+          <VCol v-for="a in profileAttributes" :key="a.id" cols="12" sm="6">
+            <AppSelect
+              v-if="a.typeName === 'Select'"
+              v-model="profileValues[a.id]"
+              :label="a.name"
+              :items="a.options"
+              item-title="label"
+              item-value="id"
+              clearable
+            />
+            <AppTextField
+              v-else
+              v-model="profileValues[a.id]"
+              :label="a.name"
+              :type="a.typeName === 'Number' ? 'number' : 'text'"
+              maxlength="500"
+            />
+          </VCol>
+        </VRow>
       </div>
 
       <AppTextField
@@ -379,6 +547,57 @@ const sendProductReviews = async () => {
 .earn a {
   color: #b5001a;
   text-decoration: underline;
+}
+.template-questions {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 16px;
+}
+.template-questions__title {
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.template-questions__hint {
+  color: #475569;
+  font-size: 0.85rem;
+  margin: -6px 0 12px;
+}
+.dimension {
+  margin-bottom: 16px;
+}
+.dimension.has-error .form-label {
+  color: rgb(var(--v-theme-error));
+}
+.meter {
+  max-width: 360px;
+}
+.meter__steps {
+  display: flex;
+  gap: 4px;
+}
+.meter__step {
+  background: #e2e8f0;
+  border: 0;
+  border-radius: 2px;
+  color: #475569;
+  cursor: pointer;
+  flex: 1;
+  font-size: 0.75rem;
+  height: 28px;
+}
+.meter__step.is-filled {
+  background: rgb(var(--v-theme-primary));
+  color: #fff;
+}
+.meter__step:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
+}
+.meter__labels {
+  color: #475569;
+  display: flex;
+  font-size: 0.8rem;
+  justify-content: space-between;
+  margin-top: 4px;
 }
 .upload-placeholder {
   width: 100%;
