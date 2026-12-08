@@ -18,18 +18,21 @@ const budgets = [
     pre: 'Regalos',
     amount: '$29.990',
     post: 'o menos',
+    url: 'regalos-29990-o-menos',
     query: { maxPrice: 29990 },
   },
   {
     key: '30-70',
     pre: 'De',
     amount: '$30.000',
+    url: 'regalos-30000-a-69990',
     post: 'a $69.990',
     query: { minPrice: 30000, maxPrice: 69990 },
   },
   {
     key: '70-100',
     pre: 'De',
+    url: 'regalos-70000-a-99990',
     amount: '$70.000',
     post: 'a $99.990',
     query: { minPrice: 70000, maxPrice: 99990 },
@@ -38,7 +41,7 @@ const budgets = [
     key: 'premium',
     pre: 'Regalos sobre',
     amount: '$100.000',
-
+    url: 'regalos-sobre-100000',
     query: { minPrice: 100000 },
     premium: true,
   },
@@ -76,7 +79,7 @@ const budgets = [
           class="gb-tiles__item"
         >
           <NuxtLink
-            :to="{ path: LIST_PATH, query: b.query }"
+            :to="{ path: b.url }"
             class="gb-tile"
             :class="{ 'gb-tile--premium': b.premium }"
           >
