@@ -14,7 +14,6 @@ definePageMeta({
 
 <template>
   <Department :wcc-id="Departments.Road" :key="Departments.Road" />
-
 </template>
 
 

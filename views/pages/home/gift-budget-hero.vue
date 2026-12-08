@@ -43,7 +43,6 @@ const budgets = [
     premium: true,
   },
 ]
-
 </script>
 
 <template>
