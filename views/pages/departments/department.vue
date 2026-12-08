@@ -25,6 +25,7 @@ import LifestyleCategories from "@/views/pages/home/lifestyle-categories.vue"
 import EventCreadoresContenidos from "@/views/pages/home/event-creadores-contenidos.vue"
 import Sr7 from "@/views/pages/home/sr7.vue"
 import BlackFridayHero from "@/views/pages/home/black-friday-hero.vue"
+import GiftBudgetHero from "@/views/pages/home/gift-budget-hero.vue"
 
 import Himalaya from "@/views/pages/home/himalaya.vue"
 import { Departments } from "@/models/index.js"
@@ -84,7 +85,9 @@ const componentMap = {
   BrandsBlockMx,
   LifestyleCategories,
   BlackFridayHero,
+  GiftBudgetHero,
   Sr7,
+
 }
 
 const { isMobile } = useDevice()
@@ -133,7 +136,6 @@ const widgets = computed( () => {
   />
 
   <!-- ADD HERO COMPONENTS HERE FOR TESTING AND VISUALIZATION -->
-
 
 </template>
 

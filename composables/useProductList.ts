@@ -1,7 +1,7 @@
 // composables/useProductList.ts
 
 const ARRAY_FACETS = ['brands', 'categories', 'tags', 'sizes', 'models', 'colors'] as const
-const SCALAR_FACETS = ['bike', 'collection', 'sword', 'orderBy', 'bikeManufacturer', 'bikeModel', 'bikeYear', 'tireSpec'] as const
+const SCALAR_FACETS = ['bike', 'collection', 'sword', 'orderBy', 'bikeManufacturer', 'bikeModel', 'bikeYear', 'tireSpec', 'minPrice', 'maxPrice'] as const
 
 export const useProductList = (ops: { baseQuery?: any[] } = {}) => {
   const route = useRoute()
@@ -157,9 +157,10 @@ export const useProductList = (ops: { baseQuery?: any[] } = {}) => {
     }
     const newQuery: any[] = [...map.values()]
 
-    // keep the tire finder selection, which is not part of the facet checkboxes
-    const tire = currentQuery.value.find((q: any) => q.type === 'tireSpec')
-    if (tire) newQuery.push(tire)
+    // keep the tire finder selection and price range, which are not part of the facet checkboxes
+    for (const q of currentQuery.value) {
+      if (['tireSpec', 'minPrice', 'maxPrice'].includes(q.type)) newQuery.push(q)
+    }
 
     if (JSON.stringify(currentQuery.value) === JSON.stringify(newQuery)) return
     await router.push({query: filtersToUrlQuery(newQuery, 1)})
