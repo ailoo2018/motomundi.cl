@@ -75,7 +75,8 @@ onMounted(() => {
 
 @media (min-width: 901px) {
   body {
-    background: linear-gradient(180deg, #000 0,transparent 600px) 60% /auto repeat-x,linear-gradient(0deg,rgba(0,0,0,.36) 0,transparent 400px) 60% /auto repeat-x,url(/content/bg/navidad_bg.jpg);
+    background: linear-gradient(180deg, #000 0,transparent 600px) 60% /auto repeat-x,linear-gradient(0deg,rgba(0,0,0,.36) 0,transparent 400px) 60% /auto repeat-x,
+    url(/content/bg/xmax-bg.avif);
   }
 }
 
