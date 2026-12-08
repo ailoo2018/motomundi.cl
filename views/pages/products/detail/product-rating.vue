@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { extractYoutubeId } from "@core/utils/formatters"
+import ReviewDimensionAverages from "./review-dimension-averages.vue"
+
 const props = defineProps(
   {
     product: {
@@ -7,21 +10,25 @@ const props = defineProps(
   },
 )
 
-
-const {data: reviewStats} = await useAsyncData(
+const { data: reviewStats } = await useAsyncData(
   `stats-${props.product.id}`,
   () => $fetch("/api/reviews/stats", {
-    query: {productId: props.product.id, modelId: props.product.model?.id},
+    query: { productId: props.product.id, modelId: props.product.model?.id },
   }),
   {
-    // Transform data here to keep the component logic clean
     server: false,
-    transform: data => {
-      const stats = {...data, stars: Math.floor(data.avgRating * 2)};
+    transform: (data: any) => {
+      const stats = { ...data, stars: Math.floor(data.avgRating * 2), counts: {} as Record<string, number> };
 
-      ['1', '2', '3', '4', '5'].forEach(n => stats[n] = 0)
+      ['1', '2', '3', '4', '5'].forEach(n => {
+        stats[n] = 0
+        stats.counts[n] = 0
+      })
       data.groups?.forEach(r => {
-        stats["" + r.ratingGroup] = (r.totalReviews / data.totalReviews) * 100
+        // a 10/10 review falls in group 5, a 0 in group 0: count it with 1 star like the list filter does
+        const key = String(Math.min(5, Math.max(1, r.ratingGroup)))
+        stats.counts[key] += r.totalReviews
+        stats[key] = (stats.counts[key] / data.totalReviews) * 100
       })
 
       return stats
@@ -29,6 +36,73 @@ const {data: reviewStats} = await useAsyncData(
   },
 )
 
+const program = useReviewProgram()
+
+const reviews = ref([])
+const loading = ref(false)
+const hasNextPage = ref(false)
+const currentPage = ref(1)
+const pageSize = ref(10)
+
+/** filter: all | highest | lowest | photos | videos | stars (a star bar of the sidebar was clicked) */
+const ratingCriteria = ref({ rating: 0, filter: "all", orderBy: "date", orderDir: "desc", media: null as string | null })
+const howItWorksOpen = ref(false)
+
+const averageText = computed(() => {
+  const avg = Number(reviewStats.value?.avgRating || 0)
+
+  return avg.toLocaleString("es-CL", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+})
+
+const totalLabel = computed(() => {
+  const n = reviewStats.value?.totalReviews || 0
+
+  return n === 1 ? "Basada en 1 valoración" : `Basada en ${n} valoraciones`
+})
+
+const starLabel = (n: number) => n === 1 ? "1 estrella" : `${n} estrellas`
+
+const filters = computed(() => [
+  { key: "all", label: "Todas", count: reviewStats.value?.totalReviews },
+  { key: "highest", label: "Mejor valorado" },
+  { key: "lowest", label: "Peor valorado" },
+  { key: "photos", label: "Con fotos", count: reviewStats.value?.totalWithPhotos },
+  { key: "videos", label: "Con vídeos", count: reviewStats.value?.totalWithVideos },
+])
+
+const reload = async () => {
+  reviews.value = []
+  currentPage.value = 1
+  await listReviews()
+}
+
+const setFilter = async (key: string) => {
+  const c = ratingCriteria.value
+  c.filter = key
+  c.rating = 0
+  c.media = key === "photos" || key === "videos" ? key : null
+  c.orderBy = key === "highest" || key === "lowest" ? "rating" : "date"
+  c.orderDir = key === "lowest" ? "asc" : "desc"
+  await reload()
+}
+
+const selectRating = async (stars: number) => {
+  const c = ratingCriteria.value
+  if (c.filter === "stars" && c.rating === stars)
+    return setFilter("all")
+
+  c.filter = "stars"
+  c.rating = stars
+  c.media = null
+  c.orderBy = "date"
+  c.orderDir = "desc"
+  await reload()
+}
+
+const nextPage = async () => {
+  currentPage.value = currentPage.value + 1
+  await listReviews()
+}
 
 function formatName(str) {
   str = str.trim()
@@ -39,20 +113,49 @@ function formatName(str) {
   return formattedWords.join(" ")
 }
 
-const program = useReviewProgram()
+const getReviewInitial = review => {
+  if (review.party && review.party.name && review.party.name.length > 0)
+    return review.party.name[0].toUpperCase()
 
-const reviews = ref([])
-const loading = ref(false)
-const hasNextPage = ref(false)
+  return "A"
+}
 
+const getReviewerName = review => {
+  if (review.party && review.party.name) {
+    const arr = review.party.name.split(' ')
 
-const currentPage = ref(1)
-const pageSize = ref(10)
-const ratingCriteria = ref({rating: 0, selected: "TODOS", orderBy: "date", orderDir: "desc"})
+    return formatName(arr[0])
+  }
 
+  return "Anónimo"
+}
+
+/** Same colour for the same person, from a short palette of dark tones */
+const AVATAR_COLORS = ["#047857", "#1d4ed8", "#7c3aed", "#b45309", "#be123c", "#0f766e", "#374151"]
+const avatarColor = review => {
+  const key = String(review.party?.id || review.user || review.id || "")
+  let hash = 0
+  for (let i = 0; i < key.length; i++)
+    hash = (hash * 31 + key.charCodeAt(i)) | 0
+
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length]
+}
+
+// Position of the reviewer's answer on an "Escala" question, 0..100
+const answerPosition = a => {
+  const span = a.maxValue - a.minValue
+  if (!(span > 0) || a.ratingValue == null) return 50
+
+  return Math.min(100, Math.max(0, ((a.ratingValue - a.minValue) / span) * 100))
+}
+
+const videoThumb = (url: string) => {
+  const id = extractYoutubeId(url)
+
+  return id ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : null
+}
 
 const handleImageError = imageId => {
-
   console.log("handleImageError: " + props.product.id)
   $fetch("/api/images/sizes", {
     method: "POST",
@@ -62,83 +165,19 @@ const handleImageError = imageId => {
       maintainAspectRatio: true,
     },
   })
-  imageError.value = true
-
 }
-
-const nextPage = async () => {
-  currentPage.value = currentPage.value + 1
-  await listReviews()
-}
-
-const showAll = async () => {
-  ratingCriteria.value.selected = "TODOS"
-  ratingCriteria.value.rating = 0
-  ratingCriteria.value.orderBy = "date"
-  ratingCriteria.value.orderDir = "desc"
-  reviews.value = []
-
-  await listReviews()
-}
-
-const orderBy = async (field, dir, sel) => {
-  ratingCriteria.value.selected = sel
-  ratingCriteria.value.rating = 0
-  ratingCriteria.value.orderBy = field
-  ratingCriteria.value.orderDir = dir
-
-  reviews.value = []
-  await listReviews()
-
-}
-
-
-const getHasNextPage = () => {
-  return false
-}
-
-const getReviewInitial = review => {
-  if (review.party  && review.party.name  && review.party.name.length > 0) {
-    return review.party.name[0].toUpperCase()
-  }
-
-  return "A"
-
-}
-
-const getReviewerName = review => {
-  if (review.party  && review.party.name ) {
-    var arr = review.party.name.split(' ')
-
-    return formatName(arr[0])
-  }
-
-  return "Anónimo"
-}
-
-const selectRating = async stars => {
-  ratingCriteria.value.rating = stars
-  ratingCriteria.value.selected = ""
-  reviews.value = []
-  currentPage.value = 1
-
-  await listReviews()
-}
-
 
 const listReviews = async () => {
-
   if (!(props.product?.id > 0))
     return
 
-  console.log("LOading products-rating list llll!!!!")
   loading.value = true
 
   try {
     const limit = pageSize.value
     const offset = (currentPage.value - 1) * pageSize.value
 
-    var rs = await $fetch<any>("/api/reviews/list", {
+    const rs = await $fetch<any>("/api/reviews/list", {
       method: "GET",
       query: {
         productId: props.product?.id,
@@ -148,30 +187,24 @@ const listReviews = async () => {
         rating: ratingCriteria.value?.rating || null,
         orderBy: ratingCriteria.value.orderBy,
         orderDir: ratingCriteria.value.orderDir,
+        media: ratingCriteria.value.media,
       },
     })
 
-
     if (rs.reviews) {
       hasNextPage.value = (rs.total > (offset + limit))
-
       rs.reviews.forEach(r => {
         reviews.value.push(r)
       })
     } else {
       reviews.value = []
-      // review.value = []
     }
-
   } finally {
     loading.value = false
   }
-
-
 }
 
-
-// Add these new refs for the lightbox
+// Lightbox for the customers' photos
 const lightboxOpen = ref(false)
 const lightboxImage = ref('')
 const lightboxImages = ref([])
@@ -202,290 +235,303 @@ const nextImage = () => {
   }
 }
 
-if (import.meta.client) {
-  // Only runs client-side, once
-  console.log("Only runs client-side, once")
-
-  //  await getStats()
+if (import.meta.client)
   await listReviews()
-}
 </script>
 
 <template>
   <ClientOnly>
-
-    <VRow
-      v-if="reviews"
+    <section
       id="reviews"
-      style="padding: 12px;"
+      class="reviews-section"
     >
-      <VCol cols="12">
-        <aside
-          id="ratings"
-          class="v-row"
-        >
-          <VCol cols="12">
-            <div class="group-title">
-              <h2>Valoraciones</h2>
+      <div class="reviews-title">
+        <h2>Valoraciones</h2>
+        <span class="reviews-title-bar" />
+      </div>
+
+      <div class="reviews-layout">
+        <!-- Sidebar: score, star breakdown and the review questions (Características) -->
+        <aside class="reviews-sidebar">
+          <div class="overall">
+            <span class="overall-score">{{ averageText }}</span>
+            <div>
+              <VRating
+                readonly
+                half-increments
+                density="compact"
+                size="small"
+                active-color="primary"
+                color="#d1d5db"
+                :model-value="Number(reviewStats?.avgRating || 0)"
+                :aria-label="`${averageText} de 5 estrellas`"
+              />
+              <p class="overall-label">
+                {{ totalLabel }}
+              </p>
             </div>
-          </VCol>
-          <VCol
-            cols="12"
-            md="4"
-            lg="3"
-          >
-            <div
-              v-if="reviewStats"
-              class="ratings-summary"
+          </div>
+
+          <div class="star-breakdown">
+            <button
+              v-for="n in [5, 4, 3, 2, 1]"
+              :key="n"
+              type="button"
+              class="star-row"
+              :class="{ selected: ratingCriteria.filter === 'stars' && ratingCriteria.rating === n }"
+              :title="`Ver opiniones de ${starLabel(n)}`"
+              @click="selectRating(n)"
             >
-              <span class="rating-block">
-                <span>
-                  <VRating
-                    readonly
-                    color="primary"
-                    :model-value="reviewStats?.avgRating"
-                  />
-                </span>
+              <span class="star-row-label">{{ starLabel(n) }}</span>
+              <span class="star-row-track">
+                <span
+                  class="star-row-fill"
+                  :style="{ width: `${reviewStats?.[n] || 0}%` }"
+                />
               </span>
-              <p>
-                Basada en <strong>{{ reviewStats?.totalReviews }}</strong> valoraciones
+              <span class="star-row-count">{{ reviewStats?.counts?.[n] || 0 }}</span>
+            </button>
+          </div>
+
+          <ReviewDimensionAverages :product="product" />
+        </aside>
+
+        <!-- Feed -->
+        <div class="reviews-feed">
+          <div
+            v-if="program.enabled"
+            class="review-invite"
+          >
+            <div class="review-invite-text">
+              <strong>¿Compraste este producto?</strong>
+              Cuéntanos lo bueno y lo malo, y suma hasta
+              <strong>{{ formatMundipesos(program.photoPoints) }} mundipesos</strong>.
+              <button
+                type="button"
+                class="link-button"
+                @click="howItWorksOpen = true"
+              >
+                Cómo funciona
+              </button>
+            </div>
+            <VBtn
+              :to="`/account/reviews?productId=${product.id}`"
+              color="#111827"
+              class="review-invite-btn"
+              rounded="lg"
+            >
+              Escribir opinión
+            </VBtn>
+          </div>
+          <div
+            v-else
+            class="review-invite"
+          >
+            <div class="review-invite-text">
+              <strong>¿Compraste este producto?</strong>
+              Cuéntanos lo bueno y lo malo para ayudar a otros motociclistas.
+            </div>
+            <VBtn
+              :to="`/account/reviews?productId=${product.id}`"
+              color="#111827"
+              class="review-invite-btn"
+              rounded="lg"
+            >
+              Escribir opinión
+            </VBtn>
+          </div>
+
+          <div
+            class="filter-pills"
+            role="tablist"
+            aria-label="Filtrar valoraciones"
+          >
+            <button
+              v-for="f in filters"
+              :key="f.key"
+              type="button"
+              role="tab"
+              class="filter-pill"
+              :class="{ selected: ratingCriteria.filter === f.key }"
+              :aria-selected="ratingCriteria.filter === f.key"
+              @click="setFilter(f.key)"
+            >
+              {{ f.label }}<template v-if="f.count != null">
+                ({{ f.count }})
+              </template>
+            </button>
+            <button
+              v-if="ratingCriteria.filter === 'stars'"
+              type="button"
+              class="filter-pill selected"
+              title="Quitar filtro"
+              @click="setFilter('all')"
+            >
+              {{ starLabel(ratingCriteria.rating) }} ✕
+            </button>
+          </div>
+
+          <div class="reviews-list">
+            <article
+              v-for="review in reviews"
+              :key="review.id"
+              class="review-card"
+            >
+              <div class="review-card-top">
+                <VRating
+                  readonly
+                  half-increments
+                  density="compact"
+                  size="x-small"
+                  active-color="primary"
+                  color="#d1d5db"
+                  :model-value="review.rating / 2"
+                  :aria-label="`${review.rating / 2} de 5 estrellas`"
+                />
+                <time class="review-date">{{ formatDate(review.date, { day: '2-digit', month: '2-digit', year: 'numeric' }) }}</time>
+              </div>
+
+              <div class="review-author">
+                <span
+                  class="review-avatar"
+                  :style="{ background: avatarColor(review) }"
+                >{{ getReviewInitial(review) }}</span>
+                <span class="review-name">{{ getReviewerName(review) }}</span>
+                <span
+                  v-if="review.receivedPoints"
+                  class="verified-badge"
+                  title="Recibió mundipesos por opinar"
+                >
+                  <svg
+                    viewBox="0 0 20 20"
+                    fill="currentColor"
+                    width="12"
+                    height="12"
+                    aria-hidden="true"
+                  ><path
+                    fill-rule="evenodd"
+                    d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
+                    clip-rule="evenodd"
+                  /></svg>
+                  Compra verificada
+                </span>
+              </div>
+
+              <p class="review-comment">
+                {{ review.comment }}
+              </p>
+              <p
+                v-if="review.receivedPoints"
+                class="review-disclosure"
+              >
+                Recibió mundipesos por opinar
               </p>
               <div
-                class="rating-star-summary"
-                :class="{'rating-selected': ratingCriteria.rating == 5 }"
-                @click="selectRating(5)"
+                v-if="review.answers?.length"
+                class="review-answers"
               >
-                <span>5 estrellas</span>
-                <div class="rating-outer">
+                <div
+                  v-for="a in review.answers"
+                  :key="a.dimensionId"
+                  class="review-answer"
+                >
+                  <span class="answer-name">{{ a.name }}</span>
                   <div
-
-                    class="rating-inner"
-                    :style="`width: ${reviewStats['5']}%;`"
-                  />
-                </div>
-              </div>
-              <div
-
-                class="rating-star-summary"
-                :class="{'rating-selected': ratingCriteria.rating == 4 }"
-                @click="selectRating(4)"
-              >
-                <span>4 estrellas</span>
-                <div class="rating-outer">
-                  <div
-
-                    class="rating-inner"
-                    :style="`width: ${reviewStats['4']}%;`"
-                  />
-                </div>
-              </div>
-              <div
-
-                class="rating-star-summary"
-                :class="{'rating-selected': ratingCriteria.rating == 3 }"
-                @click="selectRating(3)"
-              >
-                <span>3 estrellas</span>
-                <div class="rating-outer">
-                  <div
-                    class="rating-inner"
-                    :style="`width: ${reviewStats['3']}%;`"
-                  />
-                </div>
-              </div>
-              <div
-                class="rating-star-summary"
-                :class="{'rating-selected': ratingCriteria.rating == 2 }"
-                @click="selectRating(2)"
-              >
-                <span>2 estrellas</span>
-                <div class="rating-outer">
-                  <div
-                    class="rating-inner"
-                    :style="`width: ${reviewStats['2']}%;`"
-                  />
-                </div>
-              </div>
-              <div
-                class="rating-star-summary"
-                :class="{'rating-selected': ratingCriteria.rating == 1 }"
-                @click="selectRating(1)"
-              >
-                <span>1 estrella</span>
-                <div class="rating-outer">
-                  <div
-                    class="rating-inner"
-                    :style="`width: ${reviewStats['1']}%;`"
-                  />
-                </div>
-              </div>
-            </div>
-          </VCol>
-          <VCol
-            cols="12"
-            sm="12"
-            md="7"
-            lg="9"
-            class="col-lg-offset-1"
-          >
-            <div
-              v-if="program.enabled"
-              class="review-invite"
-            >
-              <div>
-                <strong>¿Compraste este producto?</strong>
-                Cuéntanos lo bueno y lo malo, y suma hasta {{ formatMundipesos(program.photoPoints) }} mundipesos.
-                <NuxtLink to="/informacion/mundipesos">Cómo funciona</NuxtLink>
-              </div>
-              <VBtn
-                :to="`/account/reviews?productId=${product.id}`"
-                color="#000"
-                rounded="0"
-              >
-                Escribir opinión
-              </VBtn>
-            </div>
-            <div class="review-filters">
-              <button
-                :class="{'selected': ratingCriteria.selected == 'TODOS'}"
-                @click="showAll"
-              >
-                Todas
-              </button>
-              <button
-                :class="{'selected': ratingCriteria.selected == 'MEJOR_VALORADO'}"
-                @click="orderBy('rating', 'desc', 'MEJOR_VALORADO')"
-              >
-                Mejor valorado
-              </button>
-              <button
-                :class="{'selected': ratingCriteria.selected == 'PEOR_VALORADO'}"
-                @click="orderBy('rating', 'asc', 'PEOR_VALORADO')"
-              >
-                Peor valorado
-              </button>
-              <button
-                :class="{'selected': ratingCriteria.selected == 'CON_FOTOS'}"
-                @click="ratingCriteria.selected = 'CON_FOTOS'"
-              >
-                Con fotos
-              </button>
-              <button
-                :class="{'selected': ratingCriteria.selected == 'CON_VIDEOS'}"
-                @click="ratingCriteria.selected = 'CON_VIDEOS'"
-              >
-                Con vídeos
-              </button>
-            </div>
-
-            <!-- review entries -->
-            <div
-              v-for="review in reviews"
-              class="user-reviews"
-            >
-              <div class="user-review-block">
-                <div>
-                  <div class="rating">
-                    <div class="rating-aside">
-                      <span class="rating-block">
-                        <span>
-                          <VRating
-                            readonly
-                            color="primary"
-                            density="compact"
-                            size="x-small"
-                            :model-value="review.rating / 2 "
-                          />
-
-                        </span>
-                      </span>
-
-                      <a
-                        v-if="review.product"
-                        :href="getProductUrl(review.product)"
-                        class="rating-version mtc-link"
-                      >
-                        <span>{{ review.product?.fullName }}</span>
-                        <span>
-                          <img
-                            :src="getImageUrl(review.product?.image, 300, getDomainId())"
-                            class="cdn-img"
-                            alt=""
-                            width="21"
-                            height="21"
-                          >
-                        </span>
-                      </a>
-                    </div>
-                    <h4>
-                      <div
-                        class="account__user-avatar small"
-                        style="background: linear-gradient(45deg, rgb(127, 167, 26) 0%, rgb(119, 138, 191) 100%);"
-                      >
-                        <img
-                          alt="user-avatar"
-                          style="display: none;"
-                        >
-                        {{ getReviewInitial(review) }}
-                      </div>
-                      <span>{{ getReviewerName(review) }} • {{
-                          formatDate(review.date, {
-                            day: '2-digit',
-                            month: '2-digit',
-                            year: 'numeric'
-                          })
-                        }}</span>
-                      <svg
-                        width="18"
-                        height="18"
-                        xmlns="http://www.w3.org/2000/svg"
-                        class="language-icon icon sprite-icons"
-                      >
-                        <title>Español</title>
-                        <use href="/content/svg/motomundi.svg#i-ratings-es"/>
-                      </svg>
-                    </h4>
-                    <p
-                      v-if="review.receivedPoints"
-                      class="review-disclosure"
-                    >
-                      Compra verificada · Recibió mundipesos por opinar
-                    </p>
-                    <p>
-                      {{ review.comment }}
-                    </p>
-
-                    <!-- Replace the existing review-gallery div -->
-                    <div
-                      v-if="review.configuration?.images"
-                      class="review-gallery"
-                    >
+                    v-if="a.type === 1"
+                    class="answer-range"
+                  >
+                    <div class="answer-track">
                       <span
-                        v-for="(revImg, imgIndex) in review.configuration.images"
-                        :key="revImg.id"
-                        class="image-cover"
-                        style="cursor: pointer;"
-                        @click="openLightbox(review.configuration.images, imgIndex)"
-                      >
-                        <img
-                          v-if="revImg.id"
-                          :src="getImageUrl(revImg.id, 300, getDomainId())"
-                          class="cdn-img v-lazy-image v-lazy-image-loaded"
-                          alt="Review image"
-                          width="110"
-                          height="70"
-                          @error="handleImageError(revImg.id)"
-                        >
-                      </span>
+                        class="answer-dot"
+                        :style="{ left: `${answerPosition(a)}%` }"
+                      />
+                    </div>
+                    <div class="answer-range-labels">
+                      <span>{{ a.minLabel }}</span>
+                      <span>{{ a.maxLabel }}</span>
                     </div>
                   </div>
+                  <VRating
+                    v-else-if="a.type === 0"
+                    readonly
+                    density="compact"
+                    size="x-small"
+                    color="#F59E0B"
+                    :length="a.maxValue || 5"
+                    :model-value="a.ratingValue"
+                  />
+                  <span
+                    v-else
+                    class="answer-value"
+                  >{{ a.optionLabel ?? a.ratingValue ?? a.textValue }}</span>
                 </div>
               </div>
-            </div>
+
+              <div class="review-card-footer">
+                <div class="review-media">
+                  <button
+                    v-for="(revImg, imgIndex) in (review.configuration?.images || []).filter(i => i.id)"
+                    :key="revImg.id"
+                    type="button"
+                    class="review-thumb"
+                    title="Ampliar imagen"
+                    @click="openLightbox(review.configuration.images.filter(i => i.id), imgIndex)"
+                  >
+                    <img
+                      :src="getImageUrl(revImg.id, 300, getDomainId())"
+                      alt="Foto del cliente"
+                      width="80"
+                      height="80"
+                      loading="lazy"
+                      @error="handleImageError(revImg.id)"
+                    >
+                  </button>
+                  <a
+                    v-if="review.videoUrl"
+                    :href="review.videoUrl"
+                    target="_blank"
+                    rel="noopener nofollow"
+                    class="review-thumb review-video"
+                    title="Ver vídeo"
+                  >
+                    <img
+                      v-if="videoThumb(review.videoUrl)"
+                      :src="videoThumb(review.videoUrl)"
+                      alt="Vídeo del cliente"
+                      width="80"
+                      height="80"
+                      loading="lazy"
+                    >
+                    <span class="review-video-play">▶</span>
+                  </a>
+                </div>
+
+                <a
+                  v-if="review.product"
+                  :href="getProductUrl(review.product)"
+                  class="variant-pill"
+                >
+                  <svg
+                    width="12"
+                    height="12"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  ><path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"
+                  /></svg>
+                  Variante: {{ review.product.fullName }}
+                </a>
+              </div>
+            </article>
 
             <div
               v-if="loading"
-              class="mt-10 pt-4 w-100 d-flex justify-center"
+              class="reviews-loading"
             >
               <VProgressCircular
                 indeterminate
@@ -494,39 +540,96 @@ if (import.meta.client) {
             </div>
 
             <div
-              v-if="!loading && reviews.length == 0"
-              class="empty-review"
+              v-if="!loading && reviews.length === 0"
+              class="reviews-empty"
             >
-              <p>
-                <svg
-                  width="16"
-                  height="18"
-                  xmlns="http://www.w3.org/2000/svg"
-                  class="icon sprite-line-icons"
+              <template v-if="ratingCriteria.filter === 'all'">
+                <p>Aún no hay valoraciones. ¡Sé el primero en opinar!</p>
+              </template>
+              <template v-else>
+                <p>No hay valoraciones que coincidan con este filtro.</p>
+                <button
+                  type="button"
+                  class="link-button"
+                  @click="setFilter('all')"
                 >
-                  <use href="/content/images/svg/5a3436bd5fabb67d5b4db2b6a90371b1.svg#i-icon-thumbs-up"/>
-                </svg>
-                <span>Aún no hay valoraciones</span>
-              </p>
+                  Ver todas las valoraciones
+                </button>
+              </template>
             </div>
+
             <div
+              v-if="hasNextPage && !loading"
               class="reviews-load-more"
-              v-if="hasNextPage"
             >
-              <button
-                class="button"
+              <VBtn
+                variant="outlined"
+                color="#111827"
+                rounded="lg"
                 @click="nextPage"
               >
                 Ver más comentarios
-              </button>
+              </VBtn>
             </div>
-          </VCol>
-        </aside>
-      </VCol>
-    </VRow>
+          </div>
+        </div>
+      </div>
+    </section>
 
+    <!-- Cómo funciona -->
+    <VDialog
+      v-model="howItWorksOpen"
+      max-width="440"
+    >
+      <VCard class="how-card">
+        <div class="how-header">
+          <h3>Mundipesos por opinar</h3>
+          <VBtn
+            icon
+            variant="text"
+            size="small"
+            aria-label="Cerrar"
+            @click="howItWorksOpen = false"
+          >
+            ✕
+          </VBtn>
+        </div>
+        <p class="how-text">
+          Si compraste este producto en nuestras tiendas o en motomundi.cl, opinar te suma mundipesos en tu cuenta:
+        </p>
+        <ul class="how-list">
+          <li>
+            <span class="how-dot" />
+            <span><strong>{{ formatMundipesos(program.commentPoints) }} mundipesos</strong> por un comentario útil de al menos {{ program.minCommentLength }} caracteres.</span>
+          </li>
+          <li>
+            <span class="how-dot" />
+            <span><strong>{{ formatMundipesos(program.photoPoints) }} mundipesos</strong> en total si además agregas una foto del producto.</span>
+          </li>
+          <li>
+            <span class="how-dot" />
+            <span>Es lo mismo con 1 estrella o con 5.</span>
+          </li>
+        </ul>
+        <div class="how-actions">
+          <NuxtLink
+            to="/informacion/mundipesos"
+            class="link-button"
+          >
+            Más información
+          </NuxtLink>
+          <VBtn
+            color="#111827"
+            rounded="lg"
+            @click="howItWorksOpen = false"
+          >
+            Entendido
+          </VBtn>
+        </div>
+      </VCard>
+    </VDialog>
 
-    <!-- Add this lightbox dialog BEFORE the closing </VContainer> -->
+    <!-- Photo lightbox -->
     <VDialog
       v-model="lightboxOpen"
       max-width="900"
@@ -661,286 +764,574 @@ if (import.meta.client) {
 </template>
 
 <style scoped>
-#reviews h2 {
-  font-size: 24px;
-  font-weight: 900;
-  line-height: 26.2px;
-  margin-bottom: 30px;
+.reviews-section {
+  --rv-dark: #111827;
+  --rv-text: #374151;
+  --rv-muted: #6b7280;
+  --rv-border: #e5e7eb;
+  --rv-surface: #f8f9fa;
+
+  max-width: 1152px;
+  margin: 0 auto;
+  padding: 40px 16px 56px;
+  color: var(--rv-dark);
+}
+
+/* Title */
+.reviews-title {
+  margin-bottom: 32px;
+  text-align: center;
+}
+
+.reviews-title h2 {
+  margin: 0;
+  color: var(--rv-dark);
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
   text-transform: uppercase;
 }
 
-#reviews .group-title {
-  overflow: hidden;
-  border-bottom: none;
-  padding-bottom: 0;
-  padding-left: 0;
-  margin-right: 10px;
-  margin-bottom: 25px;
-}
-
-.ratings-summary .rating-star-summary {
-  color: #363636;
-  cursor: pointer;
-  margin-bottom: .4rem;
-  overflow: hidden;
-  text-transform: uppercase;
-}
-
-.ratings-summary .rating-star-summary > span {
+.reviews-title-bar {
   display: block;
-  float: left;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: -.05rem;
-  width: 28%;
+  width: 48px;
+  height: 4px;
+  border-radius: 999px;
+  margin: 10px auto 0;
+  background: rgb(var(--v-theme-primary));
 }
 
-.ratings-summary .rating-star-summary {
-  color: #363636;
+/* Layout */
+.reviews-layout {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 32px;
+}
+
+.reviews-sidebar {
+  width: 100%;
+  flex-shrink: 0;
+  padding: 24px;
+  border: 1px solid var(--rv-border);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 5%);
+}
+
+.reviews-feed {
+  width: 100%;
+  min-width: 0;
+  flex: 1;
+}
+
+@media (min-width: 1024px) {
+  .reviews-layout {
+    flex-direction: row;
+    gap: 48px;
+  }
+
+  .reviews-sidebar {
+    position: sticky;
+    top: 96px;
+    width: 320px;
+  }
+}
+
+/* Overall score */
+.overall {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 20px;
+}
+
+.overall-score {
+  color: var(--rv-dark);
+  font-size: 3rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.overall-label {
+  margin: 6px 0 0;
+  color: var(--rv-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+/* Star breakdown */
+.star-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 8px;
+}
+
+.star-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 6px;
+  margin: 0 -6px;
+  background: none;
   cursor: pointer;
-  margin-bottom: .4rem;
-  overflow: hidden;
-  text-transform: uppercase;
+  font-size: 0.75rem;
+  text-align: left;
+  transition: background-color 0.2s;
 }
 
-.ratings-summary .rating-star-summary > span {
+.star-row:hover,
+.star-row.selected {
+  background: #f3f4f6;
+}
+
+.star-row-label {
+  width: 72px;
+  flex-shrink: 0;
+  color: var(--rv-text);
+  font-weight: 500;
+}
+
+.star-row-track {
+  overflow: hidden;
+  height: 6px;
+  flex: 1;
+  border-radius: 999px;
+  background: #f3f4f6;
+}
+
+.star-row-fill {
   display: block;
-  float: left;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: -.05rem;
-  width: 28%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--rv-dark);
+  transition: width 0.5s;
 }
 
-.ratings-summary .rating-star-summary {
-  color: #363636;
+.star-row.selected .star-row-fill {
+  background: rgb(var(--v-theme-primary));
+}
+
+.star-row-count {
+  width: 22px;
+  color: var(--rv-muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: right;
+}
+
+/* Invite banner */
+.review-invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px;
+  border: 1px solid var(--rv-border);
+  border-left: 4px solid rgb(var(--v-theme-primary));
+  border-radius: 12px;
+  background: var(--rv-surface);
+}
+
+.review-invite-text {
+  max-width: 576px;
+  flex: 1 1 260px;
+  color: var(--rv-text);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.review-invite-text strong {
+  color: var(--rv-dark);
+  font-weight: 600;
+}
+
+.review-invite-btn {
+  flex-shrink: 0;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  margin-left: 2px;
+  background: none;
+  color: rgb(var(--v-theme-primary));
   cursor: pointer;
-  margin-bottom: .4rem;
-  overflow: hidden;
-  text-transform: uppercase;
+  font-size: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
-.ratings-summary .rating-outer {
-  background-color: #f5f5f5;
-  float: left;
-  height: 16px;
-  overflow: hidden;
-  width: 70%;
+/* Filter pills */
+.filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 24px 0;
 }
 
-.ratings-summary .rating-inner {
-  background-color: #363636;
-  height: 16px;
-}
-
-.ratings-summary .rating-star-summary {
-  color: #363636;
+.filter-pill {
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #f3f4f6;
+  color: var(--rv-text);
   cursor: pointer;
-  margin-bottom: .4rem;
-  overflow: hidden;
-  text-transform: uppercase;
+  font-size: 0.75rem;
+  font-weight: 600;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* /end left control */
+.filter-pill:hover {
+  background: #e5e7eb;
+}
 
-.review-filters button.selected {
-  background-color: #000;
+.filter-pill.selected {
+  background: var(--rv-dark);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 10%);
   color: #fff;
 }
 
-.review-filters button {
-  background-color: #f0f4f5;
-  border-radius: 200px;
-  font-size: 10px;
-  font-weight: 500;
-  margin: 3px;
-  padding: .4rem .8rem;
-  text-transform: uppercase;
+/* Review cards */
+.reviews-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
-.user-reviews {
-  border-top: 1px solid #ebebeb;
-  margin-top: 1.8rem;
-  padding-top: 1.8rem;
+.review-card {
+  padding: 20px 24px;
+  border: 1px solid var(--rv-border);
+  border-radius: 12px;
+  animation: review-fade-in 0.3s ease-out;
+  background: #fff;
+  transition: border-color 0.2s;
 }
 
-.user-review-block .rating-aside {
+.review-card:hover {
+  border-color: #d1d5db;
+}
+
+@keyframes review-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.review-card-top {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.review-date {
+  color: var(--rv-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.review-author {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.review-avatar {
+  display: flex;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.review-name {
+  color: var(--rv-dark);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.verified-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid rgba(167, 243, 208, 80%);
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.review-comment {
+  margin: 0 0 16px;
+  color: #1f2937;
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.review-disclosure {
+  margin: -10px 0 14px;
+  color: var(--rv-muted);
+  font-size: 0.75rem;
+}
+
+/* Reviewer's answers to the product questions (same look as "Mis opiniones" in the account) */
+.review-answers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px 20px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  background: #F8FAFC;
+  border: 1px solid #F1F5F9;
+  border-radius: 8px;
+}
+.review-answer { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.answer-name { font-size: 0.75rem; font-weight: 700; color: #0F172A; }
+.answer-value { font-size: 0.82rem; color: #475569; overflow-wrap: anywhere; }
+.answer-track {
+  position: relative;
+  height: 8px;
+  margin: 4px 5px 0;
+  border-radius: 4px;
+  background: #E2E8F0;
+}
+.answer-dot {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgb(var(--v-theme-primary));
+  transform: translate(-50%, -50%);
+}
+.answer-range-labels {
   display: flex;
   justify-content: space-between;
+  font-size: 0.7rem;
+  color: #94A3B8;
 }
 
-.rating-block {
-  display: inline-block;
+.review-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 4px;
+}
+
+.review-media {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.review-thumb {
+  position: relative;
+  display: block;
   overflow: hidden;
+  width: 80px;
+  height: 80px;
+  padding: 0;
+  border: 1px solid var(--rv-border);
+  border-radius: 8px;
+  background: #0a0a0a;
+  cursor: zoom-in;
 }
 
-
-.account__user-avatar {
-  border-radius: 200px;
-  color: #fff;
-  font-weight: 700;
-  text-align: center;
-  text-transform: uppercase;
-}
-
-
-.user-review-block h4 {
-  align-items: center;
-  display: flex;
-  font-size: 13px;
-  font-weight: 700;
-  margin: 15px 0 8px;
-}
-
-.account__user-avatar img {
-  border-radius: 200px;
-  height: 100%;
-  left: 0;
-  position: absolute;
+.review-thumb img {
   width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.2s;
 }
 
-.user-review-block h4 span {
-  margin-left: 6px;
+.review-thumb:hover img {
+  transform: scale(1.05);
 }
 
-.user-review-block h4 {
-  align-items: center;
+.review-video {
+  cursor: pointer;
+}
+
+.review-video-play {
+  position: absolute;
+  inset: 0;
   display: flex;
-  font-size: 13px;
-  font-weight: 700;
-  margin: 15px 0 8px;
-}
-
-.user-review-block h4 svg {
-  margin-left: 4px;
-  -webkit-transform: scale(.9);
-  transform: scale(.9);
-  -webkit-transform-origin: center right;
-  transform-origin: center right;
-}
-
-.user-review-block p {
-  font-size: 14px;
-  line-height: 20px;
-}
-
-.rating-version {
   align-items: center;
-  background-color: #f5f5f5;
-  border-radius: 200px;
-  color: #000;
-  display: flex;
-  font-size: .6rem;
+  justify-content: center;
+  color: #fff;
+  font-size: 22px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 60%);
+}
+
+.variant-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid rgba(229, 231, 235, 70%);
+  border-radius: 6px;
+  margin-left: auto;
+  background: #f3f4f6;
+  color: var(--rv-muted);
+  font-size: 11px;
   font-weight: 500;
-  padding: 2px 12px;
-  text-transform: uppercase;
+  text-decoration: none;
+}
+
+.variant-pill:hover {
+  color: var(--rv-dark);
+}
+
+.variant-pill svg {
+  flex-shrink: 0;
+  color: #9ca3af;
+}
+
+.reviews-loading {
+  display: flex;
+  justify-content: center;
+  padding: 24px 0;
+}
+
+.reviews-empty {
+  padding: 32px;
+  border: 1px solid var(--rv-border);
+  border-radius: 12px;
+  background: var(--rv-surface);
+  text-align: center;
+}
+
+.reviews-empty p {
+  margin: 0 0 8px;
+  color: var(--rv-text);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.reviews-empty .link-button {
+  font-size: 0.75rem;
+  font-weight: 600;
 }
 
 .reviews-load-more {
-  border-top: 1px solid #ebebeb;
-  margin-top: 3rem;
-  padding-top: 3rem;
+  display: flex;
+  justify-content: center;
+  padding-top: 8px;
 }
 
-#reviews .button {
-  background: none;
-  border: 2px solid #000;
-  box-sizing: border-box;
-  color: #000;
-  display: inline-block;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: .5px;
-  overflow: hidden;
-  padding: 13px 25px;
-  position: relative;
-  text-align: center;
-  text-transform: uppercase;
-  transition: all .2s ease-in-out;
-  z-index: 1;
-}
-
-#reviews button, input, optgroup, select, textarea {
-  border-radius: 0;
-  box-sizing: border-box !important;
-  color: #000;
-  font-family: system, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
-  font-weight: 500;
-  outline: none;
-}
-
-#reviews .empty-review {
-  font-size: 14px;
+.reviews-load-more .v-btn {
   font-weight: 600;
-  line-height: 1;
-  padding: 135px 0;
-  text-align: center;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
-#reviews .empty-review svg {
-  display: block;
-  height: auto;
-  margin: 0 auto 1rem;
-  width: 35px;
+/* Cómo funciona */
+.how-card {
+  padding: 24px;
+  border-radius: 16px !important;
 }
 
-.rating-version span:last-child {
-  margin-left: 3px;
+.how-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
 }
 
-.ratings-summary .rating-selected {
-  color: #d6001c;
-}
-
-.ratings-summary .rating-selected .rating-inner {
-  background-color: #d6001c;
-}
-
-#reviews .review-filters button.selected {
-  background-color: #000;
-  color: #fff;
-}
-
-#reviews .review-filters button {
-  background-color: #f0f4f5;
-  border-radius: 200px;
-  font-size: 10px;
-  font-weight: 500;
-  margin: 3px;
-  padding: .4rem .8rem;
-  text-transform: uppercase;
-}
-
-#reviews .user-reviews {
-  border-top: 1px solid #ebebeb;
-  margin-top: 1.8rem;
-  padding-top: 1.8rem;
-}
-
-.rating .small {
-  display: inline-block;
-  font-size: 9px;
-  font-style: normal;
-  height: 26px;
-  line-height: 27px;
-  width: 26px;
+.how-header h3 {
   margin: 0;
+  color: #111827;
+  font-size: 1rem;
+  font-weight: 700;
 }
 
-/* Lightbox styles */
-.image-cover {
-  cursor: pointer;
-  display: inline-block;
-  transition: opacity 0.2s;
+.how-text {
+  margin: 0 0 16px;
+  color: #374151;
+  font-size: 0.875rem;
+  line-height: 1.6;
 }
 
-.image-cover:hover {
-  opacity: 0.85;
+.how-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  margin: 0 0 20px;
+  background: #f8f9fa;
+  color: #374151;
+  font-size: 0.8rem;
+  list-style: none;
 }
 
+.how-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.how-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: rgb(var(--v-theme-primary));
+  transform: translateY(-1px);
+}
+
+.how-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.how-actions .v-btn {
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+</style>
+
+<style scoped>
+/* Photo lightbox */
 .lightbox-card {
   background: #111 !important;
   border-radius: 8px;
@@ -987,32 +1378,5 @@ if (import.meta.client) {
 
 .lightbox-thumb-active {
   border-color: #fff;
-}
-</style>
-
-<style scoped>
-.review-invite {
-  align-items: center;
-  border-left: 3px solid #d6001c;
-  background: #f7f7f7;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 20px;
-  justify-content: space-between;
-  margin-bottom: 20px;
-  padding: 14px 16px;
-}
-
-.review-invite > div { flex: 1 1 260px; }
-
-.review-invite a:not(.v-btn) {
-  color: #b5001a;
-  text-decoration: underline;
-}
-
-.review-disclosure {
-  color: #5c6470;
-  font-size: 12px;
-  margin-bottom: 4px;
 }
 </style>

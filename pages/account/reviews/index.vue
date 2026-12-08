@@ -118,6 +118,14 @@ const deleteReview = async id => {
 
   // data.value.reviewed = data.value.reviewed.filter(p => p.review.id !== id)
 }
+
+// Position of the customer's answer on an "Escala" question, 0..100
+const answerPosition = a => {
+  const span = a.maxValue - a.minValue
+  if (!(span > 0) || a.ratingValue == null) return 50
+
+  return Math.min(100, Math.max(0, ((a.ratingValue - a.minValue) / span) * 100))
+}
 </script>
 
 <template>
@@ -517,6 +525,46 @@ const deleteReview = async id => {
               <p class="review-body">
                 {{ product.review?.body }}
               </p>
+              <div
+                v-if="product.review?.answers?.length"
+                class="review-answers"
+              >
+                <div
+                  v-for="a in product.review.answers"
+                  :key="a.dimensionId"
+                  class="review-answer"
+                >
+                  <span class="answer-name">{{ a.name }}</span>
+                  <div
+                    v-if="a.type === 1"
+                    class="answer-range"
+                  >
+                    <div class="answer-track">
+                      <span
+                        class="answer-dot"
+                        :style="{ left: `${answerPosition(a)}%` }"
+                      />
+                    </div>
+                    <div class="answer-range-labels">
+                      <span>{{ a.minLabel }}</span>
+                      <span>{{ a.maxLabel }}</span>
+                    </div>
+                  </div>
+                  <VRating
+                    v-else-if="a.type === 0"
+                    readonly
+                    density="compact"
+                    size="x-small"
+                    color="#F59E0B"
+                    :length="a.maxValue || 5"
+                    :model-value="a.ratingValue"
+                  />
+                  <span
+                    v-else
+                    class="answer-value"
+                  >{{ a.optionLabel ?? a.ratingValue ?? a.textValue }}</span>
+                </div>
+              </div>
               <div style="border-top: 1px solid #ccc;margin-top: 10px;padding-top: 15px;">
                 <div>
                   <VCol v-if="product.review?.videoUrl">
@@ -1055,6 +1103,41 @@ const deleteReview = async id => {
   color: #64748B;
   line-height: 1.6;
   margin: 0 0 10px;
+}
+.review-answers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px 20px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  background: #F8FAFC;
+  border: 1px solid #F1F5F9;
+  border-radius: 8px;
+}
+.review-answer { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.answer-name { font-size: 0.75rem; font-weight: 700; color: #0F172A; }
+.answer-value { font-size: 0.82rem; color: #475569; overflow-wrap: anywhere; }
+.answer-track {
+  position: relative;
+  height: 8px;
+  margin: 4px 5px 0;
+  border-radius: 4px;
+  background: #E2E8F0;
+}
+.answer-dot {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgb(var(--v-theme-primary));
+  transform: translate(-50%, -50%);
+}
+.answer-range-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.7rem;
+  color: #94A3B8;
 }
 .review-tags-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .mini-tag {

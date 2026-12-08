@@ -6,7 +6,7 @@
       <!-- LOGO -->
       <NuxtLink to="/" class="logo-wrap" aria-label="Motomundi – inicio">
         <img
-          src="/content/images/logo-mm-navidad.png"
+          src="/content/bg/motomundi-logo-xmas.png"
           alt="Motomundi"
           width="auto"
           height="44"

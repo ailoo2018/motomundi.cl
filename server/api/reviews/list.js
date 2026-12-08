@@ -7,7 +7,7 @@ export default defineEventHandler(async event => {
   try {
     const config = useRuntimeConfig()
     const baseUrl = config.public.w3BaseUrl
-    const { productId, modelId, limit, offset, rating, orderBy, orderDir } = getQuery(event)
+    const { productId, modelId, limit, offset, rating, orderBy, orderDir, media } = getQuery(event)
 
 
     url = `${baseUrl}/${getDomainId()}/reviews/list`
@@ -25,6 +25,7 @@ export default defineEventHandler(async event => {
         rating: rating,
         orderBy: orderBy,
         orderDir: orderDir,
+        media: media,
       },
     })
   }catch(error) {
