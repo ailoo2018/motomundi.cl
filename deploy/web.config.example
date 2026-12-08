@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Ejemplo de web.config para motomundi.cl en IIS + iisnode.
+  NO reemplaces tu web.config a ciegas: copia a tu web.config actual las partes marcadas con [NUEVO]
+  y conserva tus variables de entorno / ajustes de iisnode.
+
+  Que resuelve:
+  - /_nuxt/* lo sirve IIS directo desde .output\public\_nuxt (rapido y con cache de 1 ano).
+  - Si un chunk /_nuxt/* no existe, IIS responde 404 en vez de pasar la peticion a Nuxt,
+    que devolvia su pagina 404 en HTML (de ahi el error "MIME type text/html").
+  - /_nuxt/builds/* (latest.json, el manifiesto del build) sigue pasando por Nuxt, sin cache largo.
+-->
+<configuration>
+  <system.webServer>
+    <handlers>
+      <add name="iisnode" path="run.cjs" verb="*" modules="iisnode" />
+    </handlers>
+
+    <iisnode nodeProcessCommandLine="node.exe" watchedFiles="web.config" loggingEnabled="true" />
+
+    <rewrite>
+      <rules>
+        <!-- [NUEVO] Chunks de Nuxt: servir el archivo directo si existe -->
+        <rule name="nuxt-static-chunks" stopProcessing="true">
+          <match url="^_nuxt/(?!builds/)(.+)$" />
+          <conditions>
+            <add input="{APPL_PHYSICAL_PATH}.output\public\_nuxt\{R:1}" matchType="IsFile" />
+          </conditions>
+          <action type="Rewrite" url=".output/public/_nuxt/{R:1}" />
+        </rule>
+
+        <!-- [NUEVO] Chunk que no existe: 404 limpio, nunca la pagina HTML de Nuxt -->
+        <rule name="nuxt-missing-chunk" stopProcessing="true">
+          <match url="^_nuxt/(?!builds/)" />
+          <action type="CustomResponse" statusCode="404" statusReason="Not Found" statusDescription="Chunk not found" />
+        </rule>
+
+        <!-- Todo lo demas lo atiende Nuxt (SSR) -->
+        <rule name="nuxt-ssr" stopProcessing="true">
+          <match url=".*" />
+          <action type="Rewrite" url="run.cjs" />
+        </rule>
+      </rules>
+    </rewrite>
+
+    <security>
+      <requestFiltering>
+        <hiddenSegments>
+          <add segment="iisnode" />
+        </hiddenSegments>
+      </requestFiltering>
+    </security>
+
+    <!-- [NUEVO] Tipos MIME que IIS no trae por defecto -->
+    <staticContent>
+      <remove fileExtension=".mjs" />
+      <mimeMap fileExtension=".mjs" mimeType="text/javascript" />
+      <remove fileExtension=".map" />
+      <mimeMap fileExtension=".map" mimeType="application/json" />
+      <remove fileExtension=".webmanifest" />
+      <mimeMap fileExtension=".webmanifest" mimeType="application/manifest+json" />
+    </staticContent>
+  </system.webServer>
+
+  <!-- [NUEVO] Cache largo solo para los chunks con hash (nunca cambian de contenido) -->
+  <location path=".output/public/_nuxt">
+    <system.webServer>
+      <staticContent>
+        <clientCache cacheControlMode="UseMaxAge" cacheControlMaxAge="365.00:00:00" />
+      </staticContent>
+    </system.webServer>
+  </location>
+</configuration>
