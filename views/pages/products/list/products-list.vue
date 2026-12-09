@@ -44,6 +44,10 @@ const categoryId = computed(() => {
   return ids.length === 1 ? ids[0] : null
 })
 
+// product collection of the list (friendly url or ?collection=): its tabs filter the collection
+const collectionId = computed(() =>
+  props.baseQuery.find(q => q.type === "collection")?.value ?? route.query.collection ?? null)
+
 // the tire finder replaces the raw "tirespec" facet
 const visibleFilters = computed(() => {
   if (!categoryId.value || !Array.isArray(filters.value))
@@ -111,7 +115,12 @@ const onFilter = filters => {
         />
 
         <CategoryTabs
-          v-if="categoryId"
+          v-if="collectionId"
+          :key="`collection-tabs-${collectionId}`"
+          :collection-id="collectionId"
+        />
+        <CategoryTabs
+          v-else-if="categoryId"
           :key="`category-tabs-${categoryId}`"
           :category-id="categoryId"
         />

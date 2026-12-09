@@ -2,6 +2,8 @@
 // Category tabs above a product list: the most important sibling categories as
 // icon + label tabs (active one in red) and the rest under a "Más" menu.
 // On mobile every tab is shown in a horizontal scroll strip.
+// Collection mode (collectionId): "Todos" + the categories of the collection's products;
+// the tabs filter the collection (?categories=id) instead of leaving it.
 // Data: /api/categories/tabs (backend w3: el/category-tabs.ts).
 
 interface CategoryTab {
@@ -9,6 +11,7 @@ interface CategoryTab {
   name: string
   url: string
   total: number
+  to?: string | Record<string, any>
 }
 
 interface CategoryTabsResponse {
@@ -21,7 +24,13 @@ interface CategoryTabsResponse {
 const props = defineProps({
   categoryId: {
     type: [String, Number],
-    required: true,
+    default: null,
+  },
+
+  // product collection: tabs filter the collection by category
+  collectionId: {
+    type: [String, Number],
+    default: null,
   },
 
   // tabs shown before "Más" on desktop
@@ -31,18 +40,48 @@ const props = defineProps({
   },
 })
 
+const route = useRoute()
+const isCollection = computed(() => !!props.collectionId)
+
 const { data } = await useFetch<CategoryTabsResponse>('/api/categories/tabs', {
-  query: { categoryId: computed(() => props.categoryId) },
-  key: `category-tabs-${props.categoryId}`,
+  query: computed(() => (props.collectionId ? { collectionId: props.collectionId } : { categoryId: props.categoryId })),
+  key: props.collectionId ? `collection-tabs-${props.collectionId}` : `category-tabs-${props.categoryId}`,
   default: () => ({ categoryId: null, activeId: null, parent: null, tabs: [] }),
 })
 
-const tabs = computed<CategoryTab[]>(() => data.value?.tabs ?? [])
-const activeId = computed(() => data.value?.activeId ?? null)
-const parent = computed(() => data.value?.parent ?? null)
+// collection: link to the same list with ?categories=id (page reset); id 0 = "Todos"
+const collectionLink = (id: number) => {
+  const query: Record<string, any> = { ...route.query, categories: id || undefined, page: undefined }
 
-// a single tab is not worth showing
-const enabled = computed(() => tabs.value.length > 1)
+  return { path: route.path, query }
+}
+
+const tabs = computed<CategoryTab[]>(() => {
+  const list = data.value?.tabs ?? []
+  if (!isCollection.value)
+    return list.map(t => ({ ...t, to: t.url }))
+
+  const all = { id: 0, name: 'Todos', url: '', total: (data.value as any)?.total ?? 0 }
+
+  return [all, ...list].map(t => ({ ...t, to: collectionLink(t.id) }))
+})
+
+const activeId = computed(() => {
+  if (!isCollection.value)
+    return data.value?.activeId ?? null
+
+  // the category filter of the url, when it is one of the tabs; otherwise "Todos"
+  const selected = route.query.categories ? String(route.query.categories).split(',') : []
+  if (selected.length === 1 && tabs.value.some(t => String(t.id) === selected[0]))
+    return Number(selected[0])
+
+  return selected.length === 0 ? 0 : null
+})
+
+const parent = computed(() => (isCollection.value ? null : data.value?.parent ?? null))
+
+// a single tab is not worth showing ("Todos" + one category neither)
+const enabled = computed(() => tabs.value.length > (isCollection.value ? 2 : 1))
 
 // desktop: first maxVisible tabs (the active one is always among them), the rest go under "Más"
 const split = computed(() => {
@@ -137,7 +176,7 @@ const iconFor = (name: string) => {
         class="cat-tabs__item"
       >
         <NuxtLink
-          :to="tab.url"
+          :to="tab.to"
           class="cat-tab"
           :class="{ 'cat-tab--active': isActive(tab) }"
           :aria-current="isActive(tab) ? 'page' : undefined"
@@ -182,7 +221,7 @@ const iconFor = (name: string) => {
             <NuxtLink
               v-for="tab in split.more"
               :key="tab.id"
-              :to="tab.url"
+              :to="tab.to"
               class="cat-more__link"
             >
               <svg
@@ -213,7 +252,7 @@ const iconFor = (name: string) => {
       <NuxtLink
         v-for="tab in tabs"
         :key="tab.id"
-        :to="tab.url"
+        :to="tab.to"
         class="cat-chip"
         :class="{ 'cat-chip--active': isActive(tab) }"
         :aria-current="isActive(tab) ? 'page' : undefined"
