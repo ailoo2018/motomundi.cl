@@ -67,6 +67,9 @@ param(
   [switch] $SkipCacheClear,
   [switch] $NoAutoRollback,
 
+  # Ajusta el app pool para que node no se detenga por inactividad (idleTimeout=0, AlwaysRunning)
+  [switch] $TuneAppPool,
+
   # Solo vuelve a la release anterior y termina
   [switch] $Rollback
 )
@@ -203,6 +206,16 @@ foreach ($f in @('run.cjs', 'entry.js', '.env')) {
 if (-not $WebConfigPath) { $WebConfigPath = Join-Path $LivePath 'web.config' }
 if (-not (Test-Path $WebConfigPath)) { throw "No encuentro web.config en $WebConfigPath (usa -WebConfigPath)" }
 Copy-Item $WebConfigPath (Join-Path $ReleaseDir 'web.config') -Force
+# Carpetas de log (iisnode y run.cjs) con permiso de escritura para el app pool
+foreach ($d in @('iisnode', 'logs')) {
+  $p = Join-Path $ReleaseDir $d
+  New-Item -ItemType Directory -Force -Path $p | Out-Null
+  & icacls $p /grant "IIS AppPool\$($AppPoolName):(OI)(CI)M" /Q | Out-Null
+}
+$wc = Get-Content $WebConfigPath -Raw
+if ($wc -notmatch 'logDirectory') {
+  Write-Warn2 'El web.config no define logDirectory de iisnode. Revisa los ajustes de <iisnode> en deploy\web.config.example.'
+}
 if ((Get-Content $WebConfigPath -Raw) -notmatch '_nuxt') {
   Write-Warn2 'El web.config no tiene reglas para /_nuxt. Agrega las de deploy\web.config.example para que un chunk inexistente devuelva 404 y no HTML.'
 }
@@ -247,6 +260,12 @@ if (-not $SkipSmokeTest) {
 }
 
 # ---------------------------------------------------------------- 6. Publicar
+if ($TuneAppPool) {
+  Write-Step "Ajustando app pool '$AppPoolName' (sin idle timeout, AlwaysRunning)"
+  Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name processModel.idleTimeout -Value ([TimeSpan]::Zero)
+  Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name startMode -Value 'AlwaysRunning'
+  Write-Ok 'App pool ajustado'
+}
 Write-Step "Cambiando el sitio IIS a $ReleaseDir y reciclando '$AppPoolName'"
 Set-Content -Path (Join-Path $DeployRoot 'previous-path.txt') -Value $LivePath -Encoding UTF8
 Switch-Site $ReleaseDir

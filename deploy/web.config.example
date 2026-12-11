@@ -16,7 +16,27 @@
       <add name="iisnode" path="run.cjs" verb="*" modules="iisnode" />
     </handlers>
 
-    <iisnode nodeProcessCommandLine="node.exe" watchedFiles="web.config" loggingEnabled="true" />
+    <!--
+      [NUEVO] Ajustes de iisnode contra el error intermitente 500.1013 (HRESULT 0x6d):
+      - loggingEnabled + logDirectory: iisnode guarda stdout/stderr de node en .\iisnode
+        (el app pool necesita permiso de escritura en esa carpeta; si no, "no ha escrito en stderr").
+      - devErrorsEnabled="false": no mostrar detalles internos al publico.
+      - watchedFiles="web.config": que iisnode no recicle node cada vez que cambia un .js.
+      - nodeProcessCountPerApplication="2": dos procesos node; si uno se cae, el otro sigue atendiendo.
+        El cache de paginas esta en Redis, asi que es seguro tener mas de uno.
+      - max-old-space-size: mas memoria para node antes de caerse por "heap out of memory".
+        Si node.exe no esta en el PATH del app pool, pon la ruta completa: "C:\Program Files\nodejs\node.exe".
+    -->
+    <iisnode nodeProcessCommandLine="node.exe --max-old-space-size=4096"
+             loggingEnabled="true"
+             logDirectory="iisnode"
+             maxLogFiles="20"
+             maxTotalLogFileSizeInKB="102400"
+             devErrorsEnabled="false"
+             watchedFiles="web.config"
+             nodeProcessCountPerApplication="2"
+             maxConcurrentRequestsPerProcess="1024"
+             gracefulShutdownTimeout="60000" />
 
     <rewrite>
       <rules>
@@ -47,6 +67,7 @@
       <requestFiltering>
         <hiddenSegments>
           <add segment="iisnode" />
+          <add segment="logs" />
         </hiddenSegments>
       </requestFiltering>
     </security>
