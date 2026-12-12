@@ -7,8 +7,20 @@ export interface ShippingCost {
 
 }
 
+/** Mundipesos the customer chose to use in this checkout. 1 mundipeso = $1. */
+export interface MundipesosState {
+  loaded: boolean;
+  loading: boolean;
+  loggedIn: boolean;
+  balance: number;
+  minToPay: number; // gateways need at least this much left to charge
+  use: boolean;
+  requested: number; // 0 = as many as possible
+}
+
 export interface CartStoreState{
   cupon: any;
+  mundipesos: MundipesosState;
   cart: any;
   shipmentMethodCost: ShippingCost;
   loading: boolean;
@@ -21,6 +33,15 @@ export const useCartStore = defineStore('cart', {
     cart: { wuid: null, items: [], total: 0 },
     loading: false,
     isApplyingCoupon: false,
+    mundipesos: {
+      loaded: false,
+      loading: false,
+      loggedIn: false,
+      balance: 0,
+      minToPay: 1000,
+      use: false,
+      requested: 0,
+    },
   }),
   getters: {
     currency: state => {
@@ -41,6 +62,37 @@ export const useCartStore = defineStore('cart', {
     },
   },
   actions: {
+
+    async fetchMundipesos() {
+      this.mundipesos.loading = true
+      try {
+        const data: any = await $fetch('/api/checkout/points')
+
+        this.mundipesos.loggedIn = !!data.loggedIn
+        this.mundipesos.balance = Math.max(0, Math.floor(data.balance || 0))
+        if (data.minToPay != null)
+          this.mundipesos.minToPay = data.minToPay
+        if (!this.mundipesos.loggedIn || this.mundipesos.balance === 0)
+          this.mundipesos.use = false
+      } catch (e) {
+        console.error("fetchMundipesos", e)
+        this.mundipesos.balance = 0
+        this.mundipesos.use = false
+      } finally {
+        this.mundipesos.loaded = true
+        this.mundipesos.loading = false
+      }
+    },
+
+    setUseMundipesos(use: boolean) {
+      this.mundipesos.use = use
+      if (!use)
+        this.mundipesos.requested = 0
+    },
+
+    setMundipesosAmount(amount: number) {
+      this.mundipesos.requested = Math.max(0, Math.floor(Number(amount) || 0))
+    },
 
     async onCartModified(){
       await this.reapplyCoupon()

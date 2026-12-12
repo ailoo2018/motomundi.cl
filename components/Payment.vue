@@ -4,6 +4,7 @@ import { ref } from "vue"
 import BillingForm from "~/components/Payments/BillingForm.vue"
 import { useCheckoutStore } from '~/stores/checkout.ts'
 import Coupon from "~/components/Cart/Coupon.vue"
+import MundipesosPanel from "~/components/checkout/MundipesosPanel.vue"
 import { useCartStore } from "@/stores/cart.js"
 import { useShipping } from "@/composables/checkout/useShipping.js"
 import { useCountryDetection } from "@/composables/useCountryDetection.js"
@@ -279,6 +280,9 @@ const pay = async (mercadoPagoApiData = null) => {
     const b =  useExchangeRate().convert(shipping, "CLP", currency)
     const totalInPaymentCurr = a + b
 
+    // Mundipesos are pesos: only CLP orders. The backend checks the balance again.
+    const pointsToUse = currency === "CLP" ? useCartSummary().mundipesosApplied.value : 0
+
     console.log("paymentInfo", paymentInfo)
     console.log("shippingInfo", shippingInfo)
     console.log("customerInfo", customerInfo)
@@ -306,6 +310,7 @@ const pay = async (mercadoPagoApiData = null) => {
       },
       exchangeRate: exchangeRate,
       coupon: cartStore.coupon || null,
+      pointsToUse: pointsToUse,
       addresses: {
         selectedShipping: shippingInfo.address,
         askForInvoice: paymentInfo.billingAddress && paymentInfo.billingAddress.rut && paymentInfo.billingAddress.rut.length > 0,
@@ -398,6 +403,8 @@ defineExpose({ getPaymentInfo, validate, pay })
           style="padding: 10px 15px 20px;"
         />
       </div>
+
+      <MundipesosPanel />
 
       <BillingForm
         ref="billing"

@@ -27,7 +27,16 @@ const isCollapsed = ref(false)
 
 const checkoutStore = useCheckoutStore()
 
-const { shippingCost, subtotal, total } = useCartSummary()
+const { shippingCost, subtotal, total, mundipesosApplied, maxMundipesos } = useCartSummary()
+const { currentStep } = checkoutService
+
+// Mundipesos earned are 2% of what is paid, not counting the mundipesos used
+const pointsEarned = computed(() => Math.max(0, cartStore.total - mundipesosApplied.value) * .02)
+
+onMounted(() => {
+  if (!cartStore.mundipesos.loaded && !cartStore.mundipesos.loading)
+    cartStore.fetchMundipesos()
+})
 
 
 const baseUrl = config.public.LEGACY_URL
@@ -184,14 +193,14 @@ const wuid = useGuestUser().value
                 <span class="item__label">Envío </span>
 
                 <span
-                  v-if="checkoutStore.getShippingInfo().method === 1"
+                  v-if="checkoutStore.getShippingInfo()?.method === 1"
                   class="text-right w-100"
                 >
                   Retiro en tienda
                 </span>
 
                 <span
-                  v-if="checkoutStore.getShippingInfo().method !== 1 && shippingCost === 0 "
+                  v-if="checkoutStore.getShippingInfo()?.method !== 1 && shippingCost === 0 "
                   class="text-right w-100"
                 >
                   Envío gratuito
@@ -252,10 +261,24 @@ const wuid = useGuestUser().value
                 </span>
               </div>
 
+              <div
+                v-if="mundipesosApplied > 0"
+                class="totals__item mundipesos-line"
+              >
+                <span class="item__label">
+                  <VIcon
+                    icon="tabler-coin-monero-filled"
+                    size="16"
+                    class="me-1"
+                  />Mundipesos
+                </span>
+                <span class="item__price">({{ formatCurrency(mundipesosApplied, 'CLP') }})</span>
+              </div>
+
               <!-- totals__item--total -->
               <div
                 class="totals__item totals__item--total"
-                :class="{ 'totals-has-discount' : discountTotal < 0 }"
+                :class="{ 'totals-has-discount' : discountTotal < 0 || mundipesosApplied > 0 }"
               >
                 <span class="item__label">
                   Total
@@ -267,11 +290,11 @@ const wuid = useGuestUser().value
                 >
                   <span id="cart-total"> {{ formatCurrency(total) }}</span>
                   <span
-                    v-if="discountTotal < 0"
+                    v-if="discountTotal < 0 || mundipesosApplied > 0"
                     class="totals__item--old-total"
                   >
 
-                    {{ formatCurrency( -1 * discountTotal + total ) }}
+                    {{ formatCurrency( -1 * discountTotal + mundipesosApplied + total ) }}
                   </span>
 
                 </span>
@@ -301,8 +324,15 @@ const wuid = useGuestUser().value
                   class="tabler-coin-monero"
                   size="12"
                   color="secondary"
-                />{{ convert( cartStore.points, { decimals: 0} ) }} Mundipesos </strong> con esta compra.</span>
+                />{{ convert( pointsEarned, { decimals: 0} ) }} Mundipesos </strong> con esta compra.</span>
               </div>
+            </div>
+            <div
+              v-if="currentStep < 3 && maxMundipesos > 0"
+              class="mundipesos-teaser"
+            >
+              Tienes <strong>{{ formatMundipesos(cartStore.mundipesos.balance) }} mundipesos</strong>.
+              Podrás usarlos al pagar.
             </div>
           </VCardText>
         </VCard>
@@ -330,6 +360,20 @@ const wuid = useGuestUser().value
 </template>
 
 <style scoped>
+.mundipesos-line .item__label,
+.mundipesos-line .item__price {
+  color: #2e7d32;
+}
+
+.mundipesos-teaser {
+  background: #f2f9f1;
+  border-left: 3px solid #96cd91;
+  font-size: 13px;
+  line-height: 1.35;
+  margin-top: 4px;
+  padding: 8px 10px;
+}
+
 input[type=number].remove-arrows {
   -moz-appearance: textfield;
 }

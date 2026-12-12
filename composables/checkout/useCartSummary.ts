@@ -14,8 +14,35 @@ export const useCartSummary = () => {
     return cartStore.subtotal
   }
 
-  const getTotal = () =>{
+  const getTotalBeforePoints = () =>{
     return getTotalBeforeShipping() + shippingCost.value
+  }
+
+  /** Most mundipesos this order accepts: CLP orders only, leaving minToPay for the gateway. */
+  const maxMundipesos = computed(() => {
+    const mp = cartStore.mundipesos
+    const country = checkoutStore.getCountryData()
+    if (!mp?.loggedIn || (country?.iso && country.iso !== "CL") || cartStore.currency !== "CLP")
+      return 0
+
+    const byOrder = Math.floor(Math.round(getTotalBeforePoints()) - mp.minToPay)
+
+    return Math.max(0, Math.min(mp.balance, byOrder))
+  })
+
+  /** Mundipesos that will actually go to the order (the request clamped to the current max). */
+  const mundipesosApplied = computed(() => {
+    const mp = cartStore.mundipesos
+    if (!mp?.use)
+      return 0
+
+    const wanted = mp.requested > 0 ? mp.requested : maxMundipesos.value
+
+    return Math.min(wanted, maxMundipesos.value)
+  })
+
+  const getTotal = () =>{
+    return getTotalBeforePoints() - mundipesosApplied.value
   }
 
   const totalBeforeShipping = computed(() => {
@@ -48,10 +75,17 @@ export const useCartSummary = () => {
     return getTotal()
   })
 
+  const totalBeforePoints = computed(() => {
+    return getTotalBeforePoints()
+  })
+
   return {
     shippingCost,
     subtotal,
     totalBeforeShipping,
+    totalBeforePoints,
+    maxMundipesos,
+    mundipesosApplied,
     total,
   }
 }

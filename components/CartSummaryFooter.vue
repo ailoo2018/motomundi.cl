@@ -2,6 +2,7 @@
 import { ref, watch, defineComponent } from "vue"
 import { formatDeliveryDateRange, formatMoney } from "@core/utils/formatters.js"
 import { useCartStore } from "@/stores/cart.js"
+import { useCartSummary } from "@/composables/checkout/useCartSummary"
 
 
 const props = defineProps({
@@ -12,6 +13,7 @@ const props = defineProps({
 })
 
 const cartStore = useCartStore()
+const { mundipesosApplied } = useCartSummary()
 
 const emit = defineEmits(['update:modelValue'])
 
@@ -90,7 +92,7 @@ const { cart } = inject('checkoutService')
       <div class="cart-summary__info">
         <div class="cart-summary__amount">
           <span class="cart-summary__total">Total: </span>
-          <strong>{{formatMoney(cartStore.total)}}  </strong>
+          <strong>{{formatMoney(cartStore.total - mundipesosApplied)}}  </strong>
           <span
             v-if="checkoutInfo.discount > 0"
             class="cart-summary__old-amount"

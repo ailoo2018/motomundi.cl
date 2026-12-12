@@ -14,9 +14,15 @@ export default defineEventHandler(async event => {
 
     url = `${baseUrl}/${getDomainId()}/checkout/create-order`
 
+    // The session lets the backend charge the mundipesos of the signed-in customer
+    const accessToken = getCookie(event, "accessToken")
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (accessToken && accessToken !== "null" && accessToken !== "undefined")
+      headers.Authorization = `Bearer ${accessToken}`
+
     const order = await $fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: body,
     })
 
