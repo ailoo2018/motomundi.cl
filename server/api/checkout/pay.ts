@@ -11,6 +11,17 @@ export default defineEventHandler(async event => {
     const baseUrl = config.public.w3BaseUrl
     const body = await readBody(event)
 
+    // Referral link of a friend (set by /invitacion/<code>). Always taken from the cookie on the
+    // server, never from what the browser sends, together with the IP used by the fraud checks.
+    const referralCode = getCookie(event, "mm_ref")
+    body.referral = referralCode
+      ? {
+          code: referralCode,
+          ip: getRequestIP(event, { xForwardedFor: true }) || null,
+          userAgent: getHeader(event, "user-agent") || null,
+        }
+      : undefined
+
 
     url = `${baseUrl}/${getDomainId()}/checkout/create-order`
 

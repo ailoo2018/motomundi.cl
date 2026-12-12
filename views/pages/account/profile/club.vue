@@ -35,7 +35,7 @@ const props = defineProps({
     <VBtn
       rounded="0"
       color="#000"
-      @click="navigateTo('cls')"
+      @click="navigateTo('club-mi-motomundi')"
     >
       Ver movimientos y cómo canjear
     </VBtn>

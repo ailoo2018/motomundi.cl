@@ -52,6 +52,7 @@ const icons: Record<string, string> = {
   RETURN: 'tabler-arrow-back-up',
   REFUND: 'tabler-arrow-back-up',
   REVIEW: 'tabler-star',
+  REFERRAL: 'tabler-users',
 }
 
 const formatDay = (isoDate: string) => isoDate?.split('-').reverse().join('-')

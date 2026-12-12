@@ -1,120 +1,210 @@
-<script setup>
-import { ref, computed } from 'vue'
+<script setup lang="ts">
+interface Program {
+  enabled: boolean
+  percent: number
+  maxPoints: number
+  minOrder: number
+  maxPerYear: number
+  cookieDays: number
+  returnDays: number
+}
+
+interface Referral {
+  id: number
+  friend: string
+  date: string
+  awardDate: string | null
+  status: 'PENDING' | 'AWARDED' | 'REJECTED'
+  points: number
+  note: string | null
+}
+
+interface Dashboard {
+  program: Program
+  eligible: boolean
+  reason: 'PROGRAM_OFF' | 'NO_ACCOUNT' | 'NOT_ALLOWED' | 'NO_PURCHASE' | null
+  code: string | null
+  stats: { invited: number, earned: number, pending: number, remainingThisYear: number } | null
+  referrals: Referral[]
+}
 
 definePageMeta({
   layout: 'account',
   middleware: 'auth', // Must match the filename (auth.ts)
 })
 
+useHead({ title: 'Invita a tus amigxs' })
+
+// ── Data ───────────────────────────────────────────────────────────────────
+const { data, error, refresh, pending } = await useFetch<Dashboard>('/api/account/referrals', {
+  key: 'account-referrals',
+})
+
+const program = computed<Program>(() => data.value?.program || {
+  enabled: false, percent: 5, maxPoints: 15000, minOrder: 50000, maxPerYear: 10, cookieDays: 30, returnDays: 30,
+})
+const code = computed(() => data.value?.code || '')
+const referrals = computed(() => data.value?.referrals || [])
+const stats = computed(() => data.value?.stats)
+
+const origin = useRequestURL().origin
+const link = computed(() => code.value ? `${origin}/invitacion/${code.value}` : '')
 
 // ── State ──────────────────────────────────────────────────────────────────
-const userCode   = ref('')
 const generating = ref(false)
-const copied     = ref(false)
-const snackbar   = ref({ show: false, color: '', text: '', icon: '' })
+const copied = ref(false)
+const snackbar = ref({ show: false, color: '', text: '', icon: '' })
 
-// ── Mock friends data ──────────────────────────────────────────────────────
-const friends = ref([
-  { id: 1, name: 'Camila Rodríguez', date: '12 Mar 2025', status: 'Acreditado',  earned: 20000 },
-  { id: 2, name: 'Sebastián Muñoz',  date: '28 Feb 2025', status: 'Acreditado',  earned: 20000 },
-  { id: 3, name: 'Felipe Torres',    date: '05 Abr 2025', status: 'En proceso',  earned: 0     },
-])
-
-const totalEarned = computed(() =>
-  friends.value.filter(f => f.status === 'Acreditado').reduce((s, f) => s + f.earned, 0),
-)
-
-// ── Generate code ──────────────────────────────────────────────────────────
-async function generateCode() {
-  generating.value = true
-  await new Promise(r => setTimeout(r, 1200))
-
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-
-  userCode.value = 'MOTO' + Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
-  generating.value = false
-  showSnack('¡Tu cupón ha sido creado con éxito!', 'success', 'tabler-sparkles')
-}
-
-// ── Copy ───────────────────────────────────────────────────────────────────
-async function copyCode() {
-  try {
-    await navigator.clipboard.writeText(userCode.value)
-    copied.value = true
-    setTimeout(() => (copied.value = false), 2500)
-  } catch {
-    showSnack('No se pudo copiar el cupón', 'error', 'tabler-alert-circle')
-  }
-}
-
-// ── Share ──────────────────────────────────────────────────────────────────
-const shareChannels = [
-  { label: 'WhatsApp',  icon: 'tabler-brand-whatsapp', color: '#25D366',
-    url: c => `https://wa.me/?text=${encodeURIComponent(`¡Usa mi cupón ${c} en Motomundi y obtén $10.000 de descuento en tu primera compra! 🏍️ www.motomundi.cl`)}` },
-  { label: 'Instagram', icon: 'tabler-brand-instagram', color: '#E1306C',
-    url: () => null },
-  { label: 'Copiar link', icon: 'tabler-link', color: '#B21915',
-    url: c => `https://www.motomundi.cl/?coupon=${c}` },
-]
-
-function share(channel) {
-  const url = channel.url(userCode.value)
-  if (channel.label === 'Copiar link') {
-    navigator.clipboard.writeText(url)
-    showSnack('¡Link copiado!', 'success', 'tabler-link')
-  } else if (url) {
-    window.open(url, '_blank')
-  } else {
-    showSnack('Copia tu código y compártelo en Instagram', 'info', 'tabler-brand-instagram')
-  }
-}
-
-function showSnack(text, color, icon) {
+function showSnack(text: string, color: string, icon: string) {
   snackbar.value = { show: true, text, color, icon }
 }
 
-// ── Helpers ────────────────────────────────────────────────────────────────
-function formatCLP(n) {
-  return '$' + n.toLocaleString('es-CL')
+// ── Create code ────────────────────────────────────────────────────────────
+async function generateCode() {
+  generating.value = true
+  try {
+    await $fetch('/api/account/referrals/code', { method: 'POST' })
+    await refresh()
+    showSnack('¡Tu link de invitación está listo!', 'success', 'tabler-sparkles')
+  } catch (e: any) {
+    showSnack(e?.data?.message || 'No pudimos crear tu link. Inténtalo de nuevo.', 'error', 'tabler-alert-circle')
+  } finally {
+    generating.value = false
+  }
 }
 
-// ── Content ────────────────────────────────────────────────────────────────
-const steps = [
-  { icon: 'tabler-ticket',    title: 'Crea tu cupón',     desc: 'Genera tu código personal único con un solo clic.' },
-  { icon: 'tabler-send',      title: 'Comparte con amigos', desc: 'Envíalo por WhatsApp, redes sociales o el medio que prefieras.' },
-  { icon: 'tabler-pig-money', title: 'Gana recompensas',  desc: 'Cuando tu amigo compra, tú recibes $20.000 de descuento.' },
-]
+// ── Copy & share ───────────────────────────────────────────────────────────
+// Written as an escape so the file encoding can never break it. U+FE0F asks for the color version.
+const MOTORCYCLE = '\u{1F3CD}\u{FE0F}'
 
-const faq = [
+const shareText = computed(() =>
+  `¡Te invito a Motomundi! ${MOTORCYCLE} En tu primera compra online desde ${formatCLP(program.value.minOrder)} ganas `
+  + `${program.value.percent}% en mundipesos (hasta ${formatMundipesos(program.value.maxPoints)}) para tu próxima compra. `
+  + `Entra con mi link: ${link.value}`,
+)
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function copyLink() {
+  if (await copyText(link.value)) {
+    copied.value = true
+    setTimeout(() => (copied.value = false), 2500)
+  } else {
+    showSnack('No se pudo copiar el link', 'error', 'tabler-alert-circle')
+  }
+}
+
+function shareWhatsApp() {
+  // Not wa.me: its redirect re-encodes the text and breaks emojis (shown as �)
+  window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(shareText.value)}`, '_blank', 'noopener')
+}
+
+/** Instagram has no share link: the phone's share sheet (which includes Instagram) or copy. */
+async function shareOther() {
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: 'Te invito a Motomundi', text: shareText.value, url: link.value })
+    } catch {
+      // closed by the customer
+    }
+    return
+  }
+  if (await copyText(shareText.value))
+    showSnack('Mensaje copiado. Pégalo en Instagram o donde quieras.', 'info', 'tabler-brand-instagram')
+  else
+    showSnack('No se pudo copiar el mensaje', 'error', 'tabler-alert-circle')
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+function formatCLP(n: number) {
+  return '$' + formatMundipesos(n)
+}
+
+const formatDay = (isoDate: string | null) => isoDate?.split('-').reverse().join('-') || ''
+
+const statusLabel: Record<Referral['status'], string> = {
+  AWARDED: 'Acreditado',
+  PENDING: 'En proceso',
+  REJECTED: 'No válido',
+}
+const statusColor: Record<Referral['status'], string> = {
+  AWARDED: 'success',
+  PENDING: '#8a8a00',
+  REJECTED: 'grey',
+}
+const statusIcon: Record<Referral['status'], string> = {
+  AWARDED: 'tabler-circle-check',
+  PENDING: 'tabler-clock',
+  REJECTED: 'tabler-circle-x',
+}
+
+const blockedMessage = computed(() => {
+  switch (data.value?.reason) {
+    case 'NO_PURCHASE':
+      return 'Para invitar amigos necesitas haber hecho al menos una compra en Motomundi. Después de tu primera compra podrás crear tu link.'
+    case 'NOT_ALLOWED':
+      return 'Tu cuenta no puede participar en el programa de referidos. Si crees que es un error, escríbenos.'
+    default:
+      return 'El programa de referidos estará disponible muy pronto.'
+  }
+})
+
+// ── Content ────────────────────────────────────────────────────────────────
+const steps = computed(() => [
+  { icon: 'tabler-link', title: 'Crea tu link', desc: 'Genera tu link personal con un solo clic. Es tuyo para siempre.' },
+  { icon: 'tabler-send', title: 'Compártelo', desc: 'Envíalo por WhatsApp, Instagram o donde prefieras a amigos que aún no compran en Motomundi.' },
   {
-    q: '¿Cuándo vence mi cupón personalizado?',
-    a: 'Tu cupón personalizado no tiene fecha de vencimiento; puedes compartirlo cuando quieras. ¡Compártelo y difunde nuestra pasión por las motos!',
+    icon: 'tabler-coin',
+    title: 'Ganan juntos',
+    desc: `Cuando tu amigo compra online, ambos reciben ${program.value.percent}% de su compra en mundipesos.`,
   },
-  {
-    q: '¿Con quién puedo compartir mi cupón?',
-    a: 'Puedes compartir tu cupón con cualquier amigo, familiar, compañero de trabajo o seguidor en redes sociales que no haya comprado anteriormente en Motomundi. Si la persona ya ha comprado en Motomundi, no podrá utilizar el cupón.',
-  },
-  {
-    q: '¿A cuántos amigos puedo enviar mi cupón?',
-    a: 'Comparte tu cupón con todas las personas que quieras. No hay límite.',
-  },
-  {
-    q: '¿Cuándo recibiré el descuento cuando alguien use mi cupón?',
-    a: 'Recibirás $20.000 de descuento cuando alguien realice su primera compra en Motomundi usando tu cupón. Te enviaremos un correo electrónico con tu cupón de descuento.',
-  },
-  {
-    q: '¿Puedo usar varios cupones de descuento a la vez?',
-    a: 'No. Solo puedes aplicar un cupón de descuento en cada compra que realices en Motomundi.',
-  },
-  {
-    q: '¿Cuándo puedo usar mi cupón de descuento?',
-    a: 'Puedes usarlo en el momento en que recibas el correo electrónico con tu cupón de recompensa. Podrás utilizarlo en tu próxima compra realizada dentro de los 15 días siguientes a partir de que recibas el correo.',
-  },
-  {
-    q: '¿Puedo usar mi cupón en una tienda física de Motomundi?',
-    a: 'Si eres la persona que recibe el cupón para realizar tu primera compra, solo podrás canjearlo en nuestra web. Sin embargo, el cupón que recibes cuando tu amigo se une al club y realiza una compra puede utilizarse tanto en tiendas físicas como en nuestra web.',
-  },
-]
+])
+
+const faq = computed(() => {
+  const p = program.value
+  return [
+    {
+      q: '¿Cuántos mundipesos ganamos?',
+      a: `Tú y tu amigo reciben cada uno el ${p.percent}% de su primera compra en mundipesos, hasta ${formatMundipesos(p.maxPoints)} por persona. `
+        + `La compra debe ser de al menos ${formatCLP(p.minOrder)} en productos; no cuentan el despacho ni los mundipesos usados. 1 mundipeso = $1.`,
+    },
+    {
+      q: '¿Cuándo recibimos los mundipesos?',
+      a: `${p.returnDays} días después de la boleta de tu amigo, si no devolvió la compra. Si devuelve una parte, calculamos sobre lo que se quedó. `
+        + 'Mientras tanto verás la invitación como "En proceso".',
+    },
+    {
+      q: '¿Con quién puedo compartir mi link?',
+      a: 'Con cualquier persona que nunca haya comprado en Motomundi, ni en tienda ni online. '
+        + 'No cuenta si usas otra cuenta tuya, ni si tu amigo comparte contigo email, RUT, teléfono o dirección de despacho.',
+    },
+    {
+      q: '¿A cuántos amigos puedo invitar?',
+      a: `A todos los que quieras. Recibes mundipesos por hasta ${p.maxPerYear} amigos cada 12 meses; tus amigos siempre reciben los suyos.`,
+    },
+    {
+      q: '¿Cómo tiene que comprar mi amigo?',
+      a: `Online en motomundi.cl, desde el mismo navegador donde abrió tu link y dentro de los ${p.cookieDays} días siguientes. `
+        + 'Puede comprar como invitado o con su cuenta. Los mundipesos se pueden usar después en la web y en nuestras tiendas.',
+    },
+    {
+      q: '¿Puedo publicar mi link en redes sociales?',
+      a: 'Sí, en tus redes y chats. No está permitido publicarlo en sitios de cupones ni usarlo en publicidad pagada. '
+        + 'Motomundi puede anular invitaciones y bloquear links usados de forma abusiva.',
+    },
+    {
+      q: '¿Mi link vence?',
+      a: 'No. Tu link es permanente y puedes compartirlo cuando quieras.',
+    },
+  ]
+})
 </script>
 
 <template>
@@ -144,8 +234,8 @@ const faq = [
               <span class="hero-title--accent">y ganen juntos</span>
             </h1>
             <p class="hero-subtitle mb-0">
-              Comparte tu pasión por las motos y obtén recompensas exclusivas cada vez que
-              un amigo hace su primera compra en Motomundi.
+              Comparte tu pasión por las motos: cuando un amigo hace su primera compra online en Motomundi,
+              los dos reciben mundipesos.
             </p>
           </VCol>
           <VCol
@@ -164,10 +254,10 @@ const faq = [
                     Tu amigo recibe
                   </div>
                   <div class="reward-card__amount">
-                    $10.000
+                    {{ program.percent }}%
                   </div>
                   <div class="reward-card__sub">
-                    en su primera compra desde $100.000
+                    en mundipesos en su primera compra desde {{ formatCLP(program.minOrder) }}
                   </div>
                 </div>
               </div>
@@ -181,10 +271,10 @@ const faq = [
                     Tú recibes
                   </div>
                   <div class="reward-card__amount">
-                    $20.000
+                    {{ program.percent }}%
                   </div>
                   <div class="reward-card__sub">
-                    cuando tu amigo compra
+                    de su compra, hasta {{ formatMundipesos(program.maxPoints) }} mundipesos por amigo
                   </div>
                 </div>
               </div>
@@ -210,8 +300,8 @@ const faq = [
           >
             <VCol
               v-for="(step, i) in steps"
-              cols="12"
               :key="i"
+              cols="12"
               sm="4"
               class="text-center"
             >
@@ -225,13 +315,12 @@ const faq = [
               <p class="step-desc">
                 {{ step.desc }}
               </p>
-
             </VCol>
           </VRow>
         </VCol>
       </VRow>
 
-      <!-- ── COUPON BOX ── -->
+      <!-- ── LINK BOX ── -->
       <VRow
         justify="center"
         class="mb-12"
@@ -243,18 +332,58 @@ const faq = [
         >
           <div class="coupon-box">
             <div class="coupon-box__header">
-              <i class="ti tabler-ticket me-2" />
-              Tu cupón personal
+              <i class="ti tabler-link me-2" />
+              Tu link de invitación
+            </div>
+
+            <!-- State: could not load -->
+            <div
+              v-if="error"
+              class="coupon-box__empty"
+              role="alert"
+            >
+              <i class="ti tabler-wifi-off coupon-box__empty-icon" />
+              <p class="mb-6">
+                No pudimos cargar tu información. Revisa tu conexión e inténtalo de nuevo.
+              </p>
+              <VBtn
+                color="#B21915"
+                rounded="0"
+                :loading="pending"
+                @click="refresh()"
+              >
+                Reintentar
+              </VBtn>
+            </div>
+
+            <!-- State: cannot invite -->
+            <div
+              v-else-if="!data?.eligible"
+              class="coupon-box__empty"
+            >
+              <i class="ti tabler-lock coupon-box__empty-icon" />
+              <p class="mb-6">
+                {{ blockedMessage }}
+              </p>
+              <VBtn
+                v-if="data?.reason === 'NO_PURCHASE'"
+                to="/"
+                color="#B21915"
+                rounded="0"
+                class="generate-btn"
+              >
+                Ir a la tienda
+              </VBtn>
             </div>
 
             <!-- State: no code yet -->
             <div
-              v-if="!userCode"
+              v-else-if="!code"
               class="coupon-box__empty"
             >
               <i class="ti tabler-qrcode coupon-box__empty-icon" />
               <p class="mb-6">
-                Aún no tienes un cupón generado.<br>Presiona el botón para crear el tuyo.
+                Aún no tienes un link de invitación.<br>Presiona el botón para crear el tuyo.
               </p>
               <VBtn
                 color="#B21915"
@@ -264,12 +393,12 @@ const faq = [
                 class="generate-btn"
                 @click="generateCode"
               >
-                <i class="tabler-sparkles me-2" />
-                Crear Cupón
+                <i class="ti tabler-sparkles me-2" />
+                Crear mi link
               </VBtn>
             </div>
 
-            <!-- State: code generated -->
+            <!-- State: code ready -->
             <div
               v-else
               class="coupon-box__code-wrap"
@@ -282,23 +411,17 @@ const faq = [
                 />
               </div>
               <div class="coupon-code-display">
-                <span class="coupon-code-text">{{ userCode }}</span>
+                <span class="coupon-code-text">{{ code }}</span>
                 <VBtn
-                  :icon="copied ? 'mdi-check' : undefined"
                   variant="text"
                   size="small"
                   class="copy-btn"
                   :color="copied ? 'success' : '#B21915'"
-                  @click="copyCode"
+                  :aria-label="copied ? 'Link copiado' : 'Copiar link'"
+                  @click="copyLink"
                 >
                   <i
-                    v-if="!copied"
-                    class="ti tabler-copy"
-                    style="font-size:1.2rem"
-                  />
-                  <i
-                    v-else
-                    class="ti tabler-check"
+                    :class="`ti ${copied ? 'tabler-check' : 'tabler-copy'}`"
                     style="font-size:1.2rem"
                   />
                 </VBtn>
@@ -311,33 +434,57 @@ const faq = [
                 />
               </div>
 
+              <p class="link-text mt-3">
+                {{ link }}
+              </p>
+
               <VSlideYTransition>
                 <div
                   v-if="copied"
                   class="copied-feedback mt-2"
                 >
                   <i class="ti tabler-circle-check me-1" />
-                  ¡Copiado al portapapeles!
+                  ¡Link copiado!
                 </div>
               </VSlideYTransition>
 
               <div class="share-section mt-6">
                 <p class="share-label mb-3">
-                  Comparte tu cupón
+                  Comparte tu link
                 </p>
                 <div class="share-buttons">
                   <VBtn
-                    v-for="channel in shareChannels"
-                    :key="channel.label"
                     variant="outlined"
                     rounded="lg"
                     size="small"
                     class="share-btn me-2 mb-2"
-                    :style="`--ch-color: ${channel.color}`"
-                    @click="share(channel)"
+                    style="--ch-color: #25D366"
+                    @click="shareWhatsApp"
                   >
-                    <i :class="`ti ${channel.icon} me-1`" />
-                    {{ channel.label }}
+                    <i class="ti tabler-brand-whatsapp me-1" />
+                    WhatsApp
+                  </VBtn>
+                  <VBtn
+                    variant="outlined"
+                    rounded="lg"
+                    size="small"
+                    class="share-btn me-2 mb-2"
+                    style="--ch-color: #E1306C"
+                    @click="shareOther"
+                  >
+                    <i class="ti tabler-brand-instagram me-1" />
+                    Instagram y más
+                  </VBtn>
+                  <VBtn
+                    variant="outlined"
+                    rounded="lg"
+                    size="small"
+                    class="share-btn me-2 mb-2"
+                    style="--ch-color: #B21915"
+                    @click="copyLink"
+                  >
+                    <i class="ti tabler-link me-1" />
+                    Copiar link
                   </VBtn>
                 </div>
               </div>
@@ -348,6 +495,7 @@ const faq = [
 
       <!-- ── FRIENDS LIST ── -->
       <VRow
+        v-if="data?.eligible || referrals.length > 0"
         justify="center"
         class="mb-12"
       >
@@ -357,28 +505,43 @@ const faq = [
           lg="9"
         >
           <div class="section-label mb-6">
-            <span>Mis amigos referidos</span>
+            <span>Mis amigos invitados</span>
           </div>
 
           <div
-            v-if="friends.length === 0"
+            v-if="referrals.length === 0"
             class="empty-friends"
           >
             <i class="ti tabler-users empty-friends__icon" />
-            <p>Aún ninguno de tus amigos ha usado tu cupón.<br>¡Compártelo y empieza a ganar!</p>
+            <p>Aún ninguno de tus amigos ha comprado con tu link.<br>¡Compártelo y empieza a ganar!</p>
           </div>
 
           <div v-else>
             <div class="friends-summary mb-6">
               <div class="friends-summary__stat">
                 <i class="ti tabler-users me-2" />
-                <span>{{ friends.length }} amigos referidos</span>
+                <span>{{ stats?.invited || 0 }} {{ stats?.invited === 1 ? 'amigo invitado' : 'amigos invitados' }}</span>
               </div>
               <div class="friends-summary__stat friends-summary__stat--earned">
                 <i class="ti tabler-coin me-2" />
-                <span>{{ formatCLP(totalEarned) }} ganados</span>
+                <span>{{ formatMundipesos(stats?.earned || 0) }} mundipesos ganados</span>
+              </div>
+              <div
+                v-if="stats?.pending"
+                class="friends-summary__stat"
+              >
+                <i class="ti tabler-clock me-2" />
+                <span>{{ formatMundipesos(stats.pending) }} en proceso</span>
               </div>
             </div>
+
+            <p
+              v-if="stats && stats.remainingThisYear === 0"
+              class="cap-note mb-4"
+            >
+              Llegaste al máximo de {{ program.maxPerYear }} amigos premiados en los últimos 12 meses.
+              Tus amigos siguen recibiendo sus mundipesos.
+            </p>
 
             <VTable class="friends-table">
               <thead>
@@ -387,44 +550,60 @@ const faq = [
                   <th>Fecha de compra</th>
                   <th>Estado</th>
                   <th class="text-right">
-                    Crédito obtenido
+                    Tus mundipesos
                   </th>
                 </tr>
               </thead>
               <tbody>
                 <tr
-                  v-for="friend in friends"
+                  v-for="friend in referrals"
                   :key="friend.id"
                 >
                   <td>
                     <div class="friend-name-cell">
                       <div class="friend-avatar">
-                        {{ friend.name[0] }}
+                        {{ friend.friend[0] }}
                       </div>
-                      <span>{{ friend.name }}</span>
+                      <span>{{ friend.friend }}</span>
                     </div>
                   </td>
                   <td class="text-medium-emphasis">
-                    {{ friend.date }}
+                    {{ formatDay(friend.date) }}
                   </td>
                   <td>
                     <VChip
                       size="small"
-                      :color="friend.status === 'Acreditado' ? 'success' : '#b2b21f'"
+                      :color="statusColor[friend.status]"
                       variant="tonal"
                       rounded="lg"
                     >
                       <i
-                        :class="`ti ${friend.status === 'Acreditado' ? 'tabler-circle-check' : 'tabler-clock'} me-1`"
+                        :class="`ti ${statusIcon[friend.status]} me-1`"
                         style="font-size:.85rem"
                       />
-                      {{ friend.status }}
+                      {{ statusLabel[friend.status] }}
                     </VChip>
+                    <div
+                      v-if="friend.note"
+                      class="friend-note"
+                    >
+                      {{ friend.note }}
+                    </div>
                   </td>
                   <td class="text-right">
-                    <span :class="friend.status === 'Acreditado' ? 'earned-amount' : 'text-medium-emphasis'">
-                      {{ friend.status === 'Acreditado' ? formatCLP(friend.earned) : '—' }}
-                    </span>
+                    <span
+                      v-if="friend.status === 'AWARDED'"
+                      class="earned-amount"
+                    >+{{ formatMundipesos(friend.points) }}</span>
+                    <span
+                      v-else-if="friend.status === 'PENDING' && friend.points > 0"
+                      class="text-medium-emphasis"
+                      title="Se acreditan cuando termina el plazo de devolución"
+                    >≈ {{ formatMundipesos(friend.points) }}</span>
+                    <span
+                      v-else
+                      class="text-medium-emphasis"
+                    >—</span>
                   </td>
                 </tr>
               </tbody>
@@ -481,7 +660,6 @@ const faq = [
     </VSnackbar>
   </div>
 </template>
-
 
 <style scoped>
 
@@ -964,5 +1142,24 @@ const faq = [
   font-size: .92rem !important;
   line-height: 1.7 !important;
   padding-left: calc(16px + 1.1rem + 12px) !important; /* align with question text */
+}
+
+/* ── REFERRALS ──────────────────────────────────────────────────────────── */
+.link-text {
+  color: #666;
+  font-size: .85rem;
+  overflow-wrap: anywhere;
+  margin-bottom: 0;
+}
+
+.friend-note {
+  color: #777;
+  font-size: .78rem;
+  margin-top: 4px;
+}
+
+.cap-note {
+  color: #555;
+  font-size: .9rem;
 }
 </style>

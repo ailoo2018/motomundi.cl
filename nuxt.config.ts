@@ -97,6 +97,7 @@ export default defineNuxtConfig({
     '/checkout/**': { cache: false },
     '/cuenta/**': { cache: false },
     '/account/**': { cache: false },
+    '/invitacion/**': { cache: false },
     '/api/**': { cache: false },
     '/Account/**': { cache: false },
     '/payment/**': { cache: false },
