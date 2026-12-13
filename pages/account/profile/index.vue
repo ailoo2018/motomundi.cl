@@ -3,6 +3,7 @@ import { useUserStore } from "@/stores/user"
 import AvatarContainer from "@/views/pages/account/profile/avatar-container.vue"
 import Club from "@/views/pages/account/profile/club.vue"
 import Orders from "@/views/pages/account/profile/orders.vue";
+import ProfileCompletion from "@/views/pages/account/profile/profile-completion.vue"
 
 definePageMeta({
   alias: '/cuenta/perfil',
@@ -17,6 +18,14 @@ useHead({
 const userStore = useUserStore()
 
 await userStore.fetchUser()
+
+// Profile completion bar; refreshed after the avatar is uploaded on this page
+const { data: completion, error: completionError, refresh: refreshCompletion } = await useFetch("/api/account/profile/completion", {
+  key: "profile-completion",
+})
+
+if (completionError.value)
+  console.error("profile completion:", completionError.value)
 </script>
 
 <template>
@@ -60,8 +69,16 @@ await userStore.fetchUser()
     </div>
 
 
+    <ProfileCompletion
+      :completion="completion"
+      :error="completionError"
+    />
+
     <div class="profile">
-      <AvatarContainer />
+      <AvatarContainer
+        :completion-percent="completion?.percent"
+        @avatar-changed="refreshCompletion"
+      />
 
       <Club :user="userStore.user"/>
 
