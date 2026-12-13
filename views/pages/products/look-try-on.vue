@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import CameraCapture from "@/views/pages/account/look/camera-capture.vue"
 import { getDomainId, getImageUrl } from "@core/utils/formatters"
-import { lookPayloadItem, prepareLookPhoto } from "@/composables/useLookPhoto"
+import { lookPayloadItem, onLookImageError, prepareLookPhoto } from "@/composables/useLookPhoto"
 
 /**
  * "Pruébatelo": the "Mi look" creator on the product page, for Chile only. The customer picks the product's color,
@@ -276,6 +276,7 @@ const busy = computed(() => trying.value || creatingAvatar.value || loadingLook.
             <img
               :src="preview"
               :alt="resultUrl ? 'Tu avatar con este producto' : 'Tu avatar'"
+              @error="onLookImageError"
             >
             <div
               v-if="busy"
@@ -324,6 +325,7 @@ const busy = computed(() => trying.value || creatingAvatar.value || loadingLook.
                   <img
                     :src="v.thumbnailUrl"
                     alt=""
+                    @error="onLookImageError"
                   >
                 </button>
               </div>

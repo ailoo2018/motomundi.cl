@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onLookImageError } from "@/composables/useLookPhoto"
 /**
  * Public page of a look shared from "Mis looks" (/account/mi-look): its picture and the products in it,
  * with links to buy the Motomundi ones. No login; nothing about the customer is shown.
@@ -73,6 +74,7 @@ useSeoMeta({
         <img
           :src="look.imageUrl"
           :alt="look.name"
+          @error="onLookImageError"
         >
       </div>
 
@@ -89,6 +91,7 @@ useSeoMeta({
               v-if="i.thumbnailUrl"
               :src="i.thumbnailUrl"
               :alt="i.title"
+              @error="onLookImageError"
             >
             <div>
               <small>{{ i.label }}</small>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onLookImageError } from "@/composables/useLookPhoto"
 import CameraCapture from "@/views/pages/account/look/camera-capture.vue"
 
 /**
@@ -316,6 +317,7 @@ watch(open, isOpen => {
                     :src="tileImage(p)"
                     :alt="p.name"
                     loading="lazy"
+                    @error="onLookImageError"
                   >
                   <span class="gear-picker__brand">{{ p.brand }}</span>
                   <span class="gear-picker__name">{{ p.name }}</span>
@@ -347,6 +349,7 @@ watch(open, isOpen => {
                       :src="v.thumbnailUrl"
                       alt=""
                       loading="lazy"
+                      @error="onLookImageError"
                     >
                   </button>
                 </div>

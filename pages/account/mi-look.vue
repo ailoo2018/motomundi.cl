@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onLookImageError } from "@/composables/useLookPhoto"
 import GearPicker from "@/views/pages/account/look/gear-picker.vue"
 import CameraCapture from "@/views/pages/account/look/camera-capture.vue"
 
@@ -568,6 +569,7 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
           <img
             :src="selectedLook.imageUrl"
             :alt="selectedLook.name"
+            @error="onLookImageError"
           >
           <VIcon
             icon="tabler-zoom-in"
@@ -600,6 +602,7 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
                 :src="item.thumbnailUrl"
                 :alt="item.title"
                 referrerpolicy="no-referrer"
+                @error="onLookImageError"
               >
               <div>
                 <small>{{ slot.label }}</small>
@@ -714,6 +717,7 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
                   :src="items[slot.id]!.thumbnailUrl"
                   :alt="items[slot.id]!.title"
                   referrerpolicy="no-referrer"
+                  @error="onLookImageError"
                 >
                 <!-- neither tabler nor our bundled icons have pants: same thin-line style, drawn here -->
                 <svg
@@ -770,7 +774,7 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
             :alt="imageUrl ? 'Tu avatar con el look elegido' : 'Avatar sin equipamiento'"
             :class="{ 'is-zoomable': imageUrl && shownImage === imageUrl }"
             @load="imageLoading = false"
-            @error="imageLoading = false"
+            @error="e => { imageLoading = false; onLookImageError(e) }"
             @click="imageUrl && shownImage === imageUrl && viewLarge(imageUrl, 'Mi look')"
           >
           <div
@@ -947,6 +951,7 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
             <img
               :src="item!.thumbnailUrl"
               :alt="item!.title"
+              @error="onLookImageError"
             >
             <div>
               <small>{{ slot.label }}</small>
@@ -1001,6 +1006,7 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
                 :src="look.thumbnailUrl"
                 :alt="look.name"
                 loading="lazy"
+                @error="onLookImageError"
               >
               <VProgressCircular
                 v-if="openingId === look.id"
@@ -1147,6 +1153,7 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
         <img
           :src="viewer.url"
           :alt="viewer.title"
+          @error="onLookImageError"
         >
       </VCard>
     </VDialog>

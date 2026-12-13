@@ -31,3 +31,49 @@ export function lookPayloadItem(i: any) {
 
   return { source: i.source, url: i.url, thumbnailUrl: i.thumbnailUrl, title: i.title, pageUrl: i.pageUrl }
 }
+
+// ------------------------------------------------------------ images missing a size on the CDN
+
+/** /content/products/{domain}/{a}/{bc}/{guid}_{size}.{ext}: our CDN images (products, looks, avatars, uploads). */
+const CDN_IMAGE = /\/content\/products\/\d+\/[0-9a-f]\/[0-9a-f]{2}\/([0-9a-f]{32})_(\d+|org)\.(jpe?g|png|webp)/i
+
+const sizeRequests = new Map<string, Promise<unknown>>()
+
+/**
+ * `@error` of an <img> of the "Mi look" screens. When the image is one of ours and that size was never created,
+ * asks w3 to create it (POST /api/images/sizes, like the product lists do) and loads it again once.
+ * Other images (web search results) are hidden instead of showing a broken icon.
+ */
+export async function onLookImageError(ev: Event) {
+  const img = ev.target as HTMLImageElement | null
+  if (!img)
+    return
+  const src = img.currentSrc || img.src
+  const m = CDN_IMAGE.exec(src)
+  const imageId = m ? `${m[1]}.${m[3]}` : ''
+
+  if (!m || img.dataset.sizeRetried === imageId) {
+    // hidden until this <img> loads something else (e.g. another color)
+    img.style.visibility = 'hidden'
+    img.addEventListener('load', () => { img.style.visibility = '' }, { once: true })
+
+    return
+  }
+  img.dataset.sizeRetried = imageId
+  const size = m[2] === 'org' ? null : Number(m[2])
+
+  // several <img> of the same picture share one request
+  let request = sizeRequests.get(imageId)
+  if (!request) {
+    request = $fetch('/api/images/sizes', {
+      method: 'POST',
+      body: { imageId, maintainAspectRatio: true, sizes: Array.from(new Set([150, 300, 600, 800, 1024, ...(size ? [size] : [])])) },
+    }).catch(() => null)
+    sizeRequests.set(imageId, request)
+  }
+  await request
+
+  // load it again, past any cached 404
+  img.src = `${src.split('?')[0]}?v=${Date.now()}`
+}
+
