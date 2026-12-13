@@ -69,8 +69,11 @@ const initialsStyle = computed(() => {
 })
 
 // ─── Avatar image ────────────────────────────────────────────────────────────
+// Only a real image id is a photo: anything else would show getImageUrl's "empty image" placeholder
+const isImageId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{32}\.[a-z]+$/i.test(v)
+
 const avatarUrl = ref<string | null>(
-  userStore.user?.avatar ? getImageUrl(userStore.user.avatar, 300, getDomainId()) : null,
+  isImageId(userStore.user?.avatar) ? getImageUrl(userStore.user.avatar, 300, getDomainId()) : null,
 )
 
 const imageFailed = ref(false)
@@ -150,6 +153,7 @@ const RING_LENGTH = 2 * Math.PI * RING_R
 const hasRing = computed(() => props.completionPercent != null)
 const ringPercent = computed(() => Math.max(0, Math.min(100, props.completionPercent ?? 0)))
 const ringOffset = computed(() => RING_LENGTH * (1 - ringPercent.value / 100))
+const ringComplete = computed(() => ringPercent.value >= 100)
 
 // ─── Upload flow: pick or drop → crop → upload ───────────────────────────────
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -260,6 +264,7 @@ const removeAvatar = async () => {
             <svg
               v-if="hasRing"
               class="avatar-card__ring"
+              :class="{ 'is-complete': ringComplete }"
               viewBox="0 0 144 144"
               aria-hidden="true"
             >
@@ -278,6 +283,22 @@ const removeAvatar = async () => {
                   <stop
                     offset="100%"
                     stop-color="#d6001c"
+                  />
+                </linearGradient>
+                <linearGradient
+                  id="avatar-ring-gradient-done"
+                  x1="0"
+                  y1="0"
+                  x2="1"
+                  y2="1"
+                >
+                  <stop
+                    offset="0%"
+                    stop-color="#6cc35f"
+                  />
+                  <stop
+                    offset="100%"
+                    stop-color="#41a334"
                   />
                 </linearGradient>
               </defs>
@@ -352,11 +373,11 @@ const removeAvatar = async () => {
             <span
               v-if="hasRing"
               class="avatar-card__percent"
-              :class="{ 'is-complete': ringPercent >= 100 }"
+              :class="{ 'is-complete': ringComplete }"
               :title="`Perfil completado en un ${ringPercent}%`"
             >
               <IconCheck
-                v-if="ringPercent >= 100"
+                v-if="ringComplete"
                 :size="12"
               />
               {{ ringPercent }}%
@@ -586,6 +607,11 @@ const removeAvatar = async () => {
   stroke-linecap: round;
   stroke-width: 5;
   transition: stroke-dashoffset 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* 100%: the whole ring goes green, like the badge */
+.avatar-card__ring.is-complete .avatar-card__ring-bar {
+  stroke: url(#avatar-ring-gradient-done);
 }
 
 .avatar-card__avatar {
