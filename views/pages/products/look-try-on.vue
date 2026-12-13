@@ -203,6 +203,54 @@ const tryOn = async () => {
 }
 
 const busy = computed(() => trying.value || creatingAvatar.value || loadingLook.value)
+
+// ------------------------------------------------------------ full size view, to look at the details
+// The pictures are about 1024 px (Gemini 1K): beyond 2.5x they only get blurrier
+const ZOOMS = [1, 1.5, 2, 2.5]
+const zoomOpen = ref(false)
+const zoom = ref(1)
+const zoomBox = ref<HTMLElement>()
+
+const openZoom = () => {
+  if (busy.value)
+    return
+  zoom.value = 1
+  zoomOpen.value = true
+}
+
+/** Zooms keeping the center of what is on screen in the center. */
+const setZoom = async (next: number) => {
+  const box = zoomBox.value
+  const cx = box ? (box.scrollLeft + box.clientWidth / 2) / (box.scrollWidth || 1) : 0.5
+  const cy = box ? (box.scrollTop + box.clientHeight / 2) / (box.scrollHeight || 1) : 0.5
+
+  zoom.value = next
+  await nextTick()
+  if (box) {
+    box.scrollLeft = cx * box.scrollWidth - box.clientWidth / 2
+    box.scrollTop = cy * box.scrollHeight - box.clientHeight / 2
+  }
+}
+
+const zoomIn = () => setZoom(ZOOMS.find(z => z > zoom.value) ?? zoom.value)
+const zoomOut = () => setZoom([...ZOOMS].reverse().find(z => z < zoom.value) ?? zoom.value)
+
+/** Click on the picture: zoom in on that spot; when fully zoomed, back to the whole picture. */
+const zoomAt = async (ev: MouseEvent) => {
+  const box = zoomBox.value
+  const img = ev.currentTarget as HTMLElement
+  if (!box || !img)
+    return
+  const rect = img.getBoundingClientRect()
+  const fx = (ev.clientX - rect.left) / rect.width
+  const fy = (ev.clientY - rect.top) / rect.height
+  const next = zoom.value >= ZOOMS[ZOOMS.length - 1] ? 1 : ZOOMS.find(z => z > zoom.value)!
+
+  zoom.value = next
+  await nextTick()
+  box.scrollLeft = fx * box.scrollWidth - box.clientWidth / 2
+  box.scrollTop = fy * box.scrollHeight - box.clientHeight / 2
+}
 </script>
 
 <template>
@@ -273,11 +321,29 @@ const busy = computed(() => trying.value || creatingAvatar.value || loadingLook.
           class="try-on__body"
         >
           <div class="try-on__preview">
-            <img
-              :src="preview"
-              :alt="resultUrl ? 'Tu avatar con este producto' : 'Tu avatar'"
-              @error="onLookImageError"
+            <button
+              type="button"
+              class="try-on__preview-btn"
+              :aria-label="resultUrl ? 'Ver tu avatar con este producto en grande' : 'Ver tu avatar en grande'"
+              :disabled="busy"
+              @click="openZoom"
             >
+              <img
+                :src="preview"
+                :alt="resultUrl ? 'Tu avatar con este producto' : 'Tu avatar'"
+                @error="onLookImageError"
+              >
+              <span
+                v-if="!busy"
+                class="try-on__zoom-hint"
+              >
+                <VIcon
+                  icon="tabler-zoom-in"
+                  size="18"
+                />
+                Ampliar
+              </span>
+            </button>
             <div
               v-if="busy"
               class="try-on__overlay"
@@ -465,6 +531,60 @@ const busy = computed(() => trying.value || creatingAvatar.value || loadingLook.
       </VCard>
     </VDialog>
 
+    <!-- full size view -->
+    <VDialog
+      v-model="zoomOpen"
+      fullscreen
+      transition="fade-transition"
+    >
+      <div class="try-on__zoom">
+        <div class="try-on__zoom-bar">
+          <strong>{{ resultUrl ? productTitle : 'Tu avatar' }}</strong>
+          <div class="try-on__zoom-tools">
+            <VBtn
+              icon="tabler-zoom-out"
+              variant="text"
+              color="#fff"
+              aria-label="Alejar"
+              :disabled="zoom <= ZOOMS[0]"
+              @click="zoomOut"
+            />
+            <span class="try-on__zoom-level">{{ Math.round(zoom * 100) }}%</span>
+            <VBtn
+              icon="tabler-zoom-in"
+              variant="text"
+              color="#fff"
+              aria-label="Acercar"
+              :disabled="zoom >= ZOOMS[ZOOMS.length - 1]"
+              @click="zoomIn"
+            />
+            <VBtn
+              icon="tabler-x"
+              variant="text"
+              color="#fff"
+              aria-label="Cerrar"
+              @click="zoomOpen = false"
+            />
+          </div>
+        </div>
+        <div
+          ref="zoomBox"
+          class="try-on__zoom-box"
+        >
+          <img
+            :src="preview"
+            :alt="resultUrl ? 'Tu avatar con este producto' : 'Tu avatar'"
+            :style="{ height: `${zoom * 100}%`, cursor: zoom >= ZOOMS[ZOOMS.length - 1] ? 'zoom-out' : 'zoom-in' }"
+            @click="zoomAt"
+            @error="onLookImageError"
+          >
+        </div>
+        <p class="try-on__zoom-help">
+          Toca la imagen para acercar en ese punto y desliza para recorrerla.
+        </p>
+      </div>
+    </VDialog>
+
     <CameraCapture
       v-model="cameraOpen"
       title="Tómate una foto"
@@ -520,7 +640,83 @@ const busy = computed(() => trying.value || creatingAvatar.value || loadingLook.
   position: relative;
 }
 
+.try-on__preview-btn {
+  background: none;
+  border: 0;
+  cursor: zoom-in;
+  display: block;
+  height: 100%;
+  padding: 0;
+  position: relative;
+  width: 100%;
+}
+
+.try-on__preview-btn:disabled { cursor: default; }
+.try-on__preview-btn:focus-visible { outline: 2px solid #d6001c; outline-offset: 2px; }
 .try-on__preview img { height: 100%; object-fit: contain; width: 100%; }
+
+.try-on__zoom-hint {
+  align-items: center;
+  background: rgba(15, 23, 42, .8);
+  bottom: 8px;
+  color: #fff;
+  display: inline-flex;
+  font-size: .8rem;
+  font-weight: 600;
+  gap: 4px;
+  padding: 4px 10px;
+  position: absolute;
+  right: 8px;
+}
+
+.try-on__zoom {
+  background: #0f172a;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.try-on__zoom-bar {
+  align-items: center;
+  color: #fff;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 6px 8px 6px 16px;
+}
+
+.try-on__zoom-bar strong {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 1.3rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.try-on__zoom-tools { align-items: center; display: flex; flex-shrink: 0; }
+.try-on__zoom-level { font-variant-numeric: tabular-nums; min-width: 48px; text-align: center; }
+
+.try-on__zoom-box {
+  background: #fff;
+  flex: 1;
+  overflow: auto;
+  text-align: center;
+  touch-action: pan-x pan-y pinch-zoom;
+}
+
+.try-on__zoom-box img {
+  display: inline-block;
+  max-width: none;
+  object-fit: contain;
+}
+
+.try-on__zoom-help {
+  color: #cbd5e1;
+  font-size: .8rem;
+  margin: 0;
+  padding: 6px 16px 10px;
+  text-align: center;
+}
 
 .try-on__overlay {
   align-items: center;
