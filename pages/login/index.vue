@@ -14,9 +14,10 @@ const route = useRoute()
 const onLoggedIn = async () => {
   console.log("index.vue::onLoggedIn")
 
-  // Only account pages, so a crafted link can't send the customer to another site
+  // Only pages of this site (a path like /account/... or /motocicleta/...), so a crafted link can't send the
+  // customer to another site: "//host" and "/\\host" are refused.
   const redirect = String(route.query.redirect || "")
-  await navigateTo(/^\/(account|cuenta)\//.test(redirect) ? redirect : "/account/profile")
+  await navigateTo(/^\/(?![\/\\])/.test(redirect) && !redirect.includes("://") ? redirect : "/account/profile")
 }
 </script>
 

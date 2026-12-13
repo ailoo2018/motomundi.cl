@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CameraCapture from "@/views/pages/account/look/camera-capture.vue"
+
 /**
  * "Mi look": picks the item for one slot (helmet, jacket, gloves or boots) from the Motomundi catalog,
  * from a photo the customer uploads, or from a web image search.
@@ -99,10 +101,16 @@ const prepareImage = async (file: File): Promise<Blob> => {
   return await new Promise((resolve, reject) => canvas.toBlob(b => (b ? resolve(b) : reject(new Error('encode'))), 'image/jpeg', 0.9))
 }
 
-const onFile = async (ev: Event) => {
+const cameraOpen = ref(false)
+
+const onFile = (ev: Event) => {
   const file = (ev.target as HTMLInputElement).files?.[0]
-  if (!file)
-    return
+  if (file)
+    uploadPhoto(file)
+}
+
+/** A product photo, uploaded or taken with the camera. */
+const uploadPhoto = async (file: Blob) => {
   uploadError.value = ''
   uploading.value = true
   try {
@@ -194,6 +202,14 @@ watch(open, isOpen => {
 </script>
 
 <template>
+  <CameraCapture
+    v-model="cameraOpen"
+    :title="`Foto de tu ${slotLabel.toLowerCase()}`"
+    facing-mode="environment"
+    hint="El producto solo, completo y sobre un fondo liso."
+    @capture="uploadPhoto"
+  />
+
   <VDialog
     v-model="open"
     max-width="960"
@@ -388,6 +404,16 @@ watch(open, isOpen => {
                   <small>JPG, PNG o WEBP, hasta 8 MB</small>
                 </template>
               </label>
+              <VBtn
+                variant="outlined"
+                color="#000"
+                rounded="0"
+                prepend-icon="tabler-camera"
+                :disabled="uploading"
+                @click="cameraOpen = true"
+              >
+                Tomar foto del producto
+              </VBtn>
               <p
                 v-if="uploadError"
                 class="gear-picker__error"

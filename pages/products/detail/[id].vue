@@ -21,6 +21,7 @@ import StorePickup from "@/views/pages/products/detail/store-pickup.vue"
 import { useWishlistStore } from "@/stores/wishlist"
 import SeenCheaperForm from "@/views/pages/products/detail/seen-cheaper-form.vue"
 import BlackFridayCountdown from "@/views/pages/products/detail/black-friday-countdown.vue"
+import LookTryOn from "@/views/pages/products/look-try-on.vue"
 import { useBlackFridayCountdown } from "@/composables/useBlackFridayCountdown"
 
 // Black Friday switch + dates live in utils/blackFridayConfig.ts
@@ -179,7 +180,11 @@ const productImages = computed( () => {
   return imgs
 })
 
+// Color picked on the page, so "Pruébatelo" starts on it
+const tryOnColorId = ref(null)
+
 const onSelectedColor = color => {
+  tryOnColorId.value = color?.id ?? null
 
   console.log("onSelectedColor", color)
 
@@ -599,6 +604,13 @@ onMounted(() => {
               :loading="loading"
               @update:color="onSelectedColor"
               @add-to-cart="addToCartMobile"
+            />
+
+            <!-- "Mi look" creator: Chile only, for gear the avatar can wear -->
+            <LookTryOn
+              v-if="product"
+              :product="product"
+              :color-id="tryOnColorId"
             />
           </div>
         </section>
@@ -1096,6 +1108,13 @@ onMounted(() => {
                   @show-size-chart="onShowSizeChart"
                   @selected-variant="onSelectedVariant"
                   @update:color="onSelectedColor"
+                />
+
+                <!-- "Mi look" creator: Chile only, for gear the avatar can wear -->
+                <LookTryOn
+                  v-if="product"
+                  :product="product"
+                  :color-id="tryOnColorId"
                 />
 
 

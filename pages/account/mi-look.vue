@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import GearPicker from "@/views/pages/account/look/gear-picker.vue"
+import CameraCapture from "@/views/pages/account/look/camera-capture.vue"
 
 /**
  * "Mi look": like the equipment screen of a video game. The customer puts a helmet, jacket, gloves, pants and boots
@@ -179,10 +180,16 @@ const preparePhoto = async (file: File): Promise<Blob> => {
   return await new Promise((resolve, reject) => canvas.toBlob(b => (b ? resolve(b) : reject(new Error('encode'))), 'image/jpeg', 0.9))
 }
 
-const onPhoto = async (ev: Event) => {
+const cameraOpen = ref(false)
+
+const onPhoto = (ev: Event) => {
   const file = (ev.target as HTMLInputElement).files?.[0]
-  if (!file)
-    return
+  if (file)
+    usePhoto(file)
+}
+
+/** A photo uploaded or taken with the camera becomes the customer's own avatar. */
+const usePhoto = async (file: Blob) => {
   avatarError.value = ''
   creatingAvatar.value = true
   try {
@@ -812,8 +819,18 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
               icon="tabler-camera"
               size="18"
             />
-            {{ baseImageUrl ? 'Cambiar foto' : 'Usar mi foto' }}
+            {{ baseImageUrl ? 'Cambiar foto' : 'Subir mi foto' }}
           </label>
+          <VBtn
+            variant="outlined"
+            color="#000"
+            rounded="0"
+            prepend-icon="tabler-camera"
+            :disabled="creatingAvatar || generating || remainingToday <= 0"
+            @click="cameraOpen = true"
+          >
+            Tomar foto
+          </VBtn>
           <VBtn
             v-if="baseImageUrl"
             variant="text"
@@ -1142,6 +1159,14 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
     >
       {{ toastText }}
     </VSnackbar>
+
+    <CameraCapture
+      v-model="cameraOpen"
+      title="Tómate una foto"
+      facing-mode="user"
+      hint="De frente, con buena luz y sin otras personas. Mejor si se ve el cuerpo entero."
+      @capture="usePhoto"
+    />
 
     <GearPicker
       v-model="pickerOpen"
