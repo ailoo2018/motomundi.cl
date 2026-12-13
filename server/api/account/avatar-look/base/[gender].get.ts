@@ -1,15 +1,18 @@
 import { getDomainId } from "@/server/ailoo-domain.js"
 
-/** "Mi look": the undressed avatar (white t-shirt, shorts, sandals). /api/account/avatar-look/base/male|female */
+/** "Mi look": the undressed avatar (white t-shirt, shorts, sandals). /api/account/avatar-look/base/male|female[?body=oval] */
 export default defineEventHandler(async event => {
   const config = useRuntimeConfig()
   const gender = getRouterParam(event, 'gender')
+  const body = String(getQuery(event).body || '')
 
   if (gender !== 'male' && gender !== 'female')
     throw createError({ statusCode: 400, message: 'gender must be male or female' })
 
   try {
-    const res = await $fetch.raw(`${config.public.w3BaseUrl}/${getDomainId()}/account/avatar-look/base/${gender}`, {
+    // ?body=oval etc.: body type of the generic avatar
+    const query = /^[a-z_]{3,20}$/.test(body) ? `?body=${body}` : ''
+    const res = await $fetch.raw(`${config.public.w3BaseUrl}/${getDomainId()}/account/avatar-look/base/${gender}${query}`, {
       responseType: 'arrayBuffer',
       timeout: 200_000,
     })

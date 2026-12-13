@@ -2,6 +2,7 @@
 import { onLookImageError } from "@/composables/useLookPhoto"
 import GearPicker from "@/views/pages/account/look/gear-picker.vue"
 import CameraCapture from "@/views/pages/account/look/camera-capture.vue"
+import BodyTypePicker from "@/views/pages/account/look/body-type-picker.vue"
 
 /**
  * "Mi look": like the equipment screen of a video game. The customer puts a helmet, jacket, gloves, pants and boots
@@ -36,10 +37,17 @@ interface LookItem {
 
 interface LookResponse {
   gender: Gender
+  /** Body type of the generic avatar; null = original avatar */
+  bodyType?: string | null
   items: Partial<Record<SlotId, LookItem>>
   imageUrl: string | null
   /** The customer's own avatar made from their photo; null = generic avatar */
   baseImageUrl: string | null
+  /** Saved look being edited: "Ver mi look" updates it. null = it is saved as a new look */
+  savedLookId?: number | null
+  /** generate: the look as kept in "Mis looks" */
+  savedLook?: SavedLook | null
+  savedLookCreated?: boolean
   dailyLimit: number
   remainingToday: number
 }
@@ -55,6 +63,8 @@ const SLOTS: { id: SlotId, label: string, icon: string, side: 'left' | 'right' }
 const { data, error, refresh, pending } = await useFetch<LookResponse>('/api/account/avatar-look', { key: 'account-avatar-look' })
 
 const gender = ref<Gender>('male')
+const bodyType = ref<string | null>(null)
+const editingLookId = ref<number | null>(null)
 const items = ref<Partial<Record<SlotId, LookItem>>>({})
 const imageUrl = ref<string | null>(null)
 const baseImageUrl = ref<string | null>(null)
@@ -65,13 +75,17 @@ const dailyLimit = ref(0)
 const savedKey = ref('')
 
 const itemKey = (i?: LookItem) => !i ? '' : i.source === 'catalog' ? `c:${i.productId}:${i.image || ''}` : i.source === 'upload' ? `u:${i.imageId}` : `w:${i.url}`
-const lookKey = (g: Gender, its: Partial<Record<SlotId, LookItem>>, base = baseImageUrl.value) => [g, base || '', ...SLOTS.map(s => itemKey(its[s.id]))].join('|')
+// The saved look it goes to is part of the key: "Guardar como nuevo" lets the same look be saved again
+const lookKey = (g: Gender, its: Partial<Record<SlotId, LookItem>>, base = baseImageUrl.value, body = bodyType.value, edit = editingLookId.value) =>
+  [g, base || `body:${body || ''}`, `look:${edit || ''}`, ...SLOTS.map(s => itemKey(its[s.id]))].join('|')
 
 const applyResponse = (rs: LookResponse) => {
   gender.value = rs.gender
   items.value = { ...rs.items }
   imageUrl.value = rs.imageUrl
   baseImageUrl.value = rs.baseImageUrl ?? null
+  bodyType.value = rs.bodyType ?? null
+  editingLookId.value = rs.savedLookId ?? null
   remainingToday.value = rs.remainingToday
   dailyLimit.value = rs.dailyLimit
   savedKey.value = rs.imageUrl || Object.keys(rs.items).length === 0 ? lookKey(rs.gender, rs.items, rs.baseImageUrl ?? null) : ''
@@ -83,7 +97,7 @@ const hasItems = computed(() => Object.keys(items.value).length > 0)
 const isDirty = computed(() => lookKey(gender.value, items.value) !== savedKey.value)
 
 // Picture on screen: the generated look, or the undressed avatar when nothing has been generated yet.
-const baseAvatarUrl = computed(() => `/api/account/avatar-look/base/${gender.value}`)
+const baseAvatarUrl = computed(() => `/api/account/avatar-look/base/${gender.value}${bodyType.value ? `?body=${bodyType.value}` : ''}`)
 const shownImage = computed(() => (imageUrl.value && !(isDirty.value && !hasItems.value) ? imageUrl.value : baseImageUrl.value || baseAvatarUrl.value))
 const imageLoading = ref(true)
 const avatarImg = ref<HTMLImageElement>()
@@ -142,12 +156,21 @@ const generate = async () => {
       method: 'POST',
       body: {
         gender: gender.value,
+        bodyType: bodyType.value,
+        // every look is kept in "Mis looks": the one being edited, or a new one
+        savedLookId: editingLookId.value,
         items: Object.fromEntries(Object.entries(items.value).map(([slot, i]) => [slot, payloadItem(i!)])),
       },
       timeout: 200_000,
     })
 
     applyResponse({ ...rs, dailyLimit: rs.dailyLimit ?? dailyLimit.value })
+    if (rs.savedLook) {
+      const saved = rs.savedLook
+
+      savedLooks.value = [saved, ...savedLooks.value.filter(l => l.id !== saved.id)]
+      showToast(rs.savedLookCreated ? `Guardado en Mis looks como “${saved.name}”` : `“${saved.name}” actualizado en Mis looks`)
+    }
   } catch (e: any) {
     generateError.value = e?.data?.message || 'No pudimos crear tu look. Inténtalo de nuevo.'
   } finally {
@@ -248,6 +271,7 @@ const startOver = async () => {
     await $fetch('/api/account/avatar-look', { method: 'DELETE' })
     items.value = {}
     imageUrl.value = null
+    editingLookId.value = null
     savedKey.value = lookKey(gender.value, {})
     generateError.value = ''
   } finally {
@@ -291,21 +315,20 @@ const loadSaved = async () => {
 
 onMounted(loadSaved)
 
-const canSave = computed(() => Boolean(imageUrl.value) && !isDirty.value && hasItems.value && !generating.value)
+// Saved look being edited ("Ver mi look" updates it); none = the next look is saved as a new one
+const editingLook = computed(() => savedLooks.value.find(l => l.id === editingLookId.value) || null)
 
-// One dialog to name a new look or rename a saved one
+/** The next "Ver mi look" saves a new look instead of updating the one being edited. */
+const saveAsNew = () => {
+  editingLookId.value = null
+}
+
+// Dialog to rename a saved look
 const nameDialog = ref(false)
 const nameValue = ref('')
 const renaming = ref<SavedLook | null>(null)
 const nameSaving = ref(false)
 const nameError = ref('')
-
-const openSaveDialog = () => {
-  renaming.value = null
-  nameValue.value = `Look ${savedLooks.value.length + 1}`
-  nameError.value = ''
-  nameDialog.value = true
-}
 
 const openRenameDialog = (look: SavedLook) => {
   renaming.value = look
@@ -328,10 +351,6 @@ const submitName = async () => {
       const updated = await $fetch<SavedLook>(`/api/account/avatar-look/saved/${renaming.value.id}`, { method: 'PUT', body: { name } })
 
       savedLooks.value = savedLooks.value.map(l => (l.id === updated.id ? updated : l))
-    } else {
-      const created = await $fetch<SavedLook>('/api/account/avatar-look/saved', { method: 'POST', body: { name } })
-
-      savedLooks.value = [created, ...savedLooks.value]
     }
     nameDialog.value = false
   } catch (e: any) {
@@ -371,6 +390,14 @@ const deleteLook = async (look: SavedLook) => {
   try {
     await $fetch(`/api/account/avatar-look/saved/${look.id}`, { method: 'DELETE' })
     savedLooks.value = savedLooks.value.filter(l => l.id !== look.id)
+    if (editingLookId.value === look.id) {
+      // the look on screen stays as it is; the next "Ver mi look" saves it as a new look
+      const wasDirty = isDirty.value
+
+      editingLookId.value = null
+      if (!wasDirty)
+        savedKey.value = lookKey(gender.value, items.value)
+    }
     if (selectedLookId.value === look.id)
       selectedLookId.value = null
     showToast('Look eliminado')
@@ -855,6 +882,21 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
         </p>
       </section>
 
+      <!-- body type of the generic avatar -->
+      <section class="look__body">
+        <span class="look__body-label">Tipo de cuerpo</span>
+        <BodyTypePicker
+          v-if="!baseImageUrl"
+          v-model="bodyType"
+          :gender="gender"
+          :disabled="generating || creatingAvatar"
+        />
+        <span
+          v-else
+          class="look__body-note"
+        >Con tu propio avatar se usa el cuerpo de tu foto.</span>
+      </section>
+
       <!-- actions -->
       <section class="look__actions">
         <VBtnToggle
@@ -881,7 +923,7 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
           size="large"
           prepend-icon="tabler-sparkles"
           :loading="generating"
-          :disabled="!isDirty || (hasItems && remainingToday <= 0)"
+          :disabled="!isDirty || (hasItems && remainingToday <= 0) || (hasItems && !editingLookId && savedLooks.length >= maxSaved)"
           @click="generate"
         >
           Ver mi look
@@ -898,17 +940,6 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
           Empezar de nuevo
         </VBtn>
 
-        <VBtn
-          v-if="canSave"
-          variant="outlined"
-          color="#000"
-          rounded="0"
-          prepend-icon="tabler-device-floppy"
-          :disabled="savedLooks.length >= maxSaved"
-          @click="openSaveDialog"
-        >
-          Guardar look
-        </VBtn>
 
         <a
           v-if="imageUrl && !isDirty"
@@ -928,6 +959,30 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
           <template v-else>Ya creaste {{ dailyLimit }} looks hoy. Vuelve mañana.</template>
         </span>
       </section>
+
+      <!-- where "Ver mi look" saves the look -->
+      <p class="look__save-target">
+        <VIcon
+          icon="tabler-device-floppy"
+          size="16"
+        />
+        <template v-if="editingLook">
+          <span>Editando <strong>“{{ editingLook.name }}”</strong>: “Ver mi look” lo actualiza en Mis looks.</span>
+          <VBtn
+            variant="text"
+            size="small"
+            rounded="0"
+            :disabled="generating"
+            @click="saveAsNew"
+          >
+            Guardar como look nuevo
+          </VBtn>
+        </template>
+        <span v-else-if="savedLooks.length >= maxSaved">
+          Tienes {{ maxSaved }} looks guardados, el máximo. Elimina alguno o edita uno de tus looks para crear otro.
+        </span>
+        <span v-else>“Ver mi look” lo guarda como un look nuevo en Mis looks.</span>
+      </p>
 
       <p
         v-if="generateError"
@@ -987,7 +1042,7 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
           v-if="savedLooks.length === 0"
           class="look__saved-empty"
         >
-          Aún no guardas looks. Cuando te guste uno, presiona “Guardar look” para tenerlo aquí, compartirlo y volver a él cuando quieras.
+          Aún no tienes looks. Cada look que creas con “Ver mi look” se guarda aquí para compartirlo y volver a él cuando quieras.
         </p>
         <ul v-else>
           <li
@@ -1407,6 +1462,14 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
 .look__total strong { color: #d6001c; font-size: 1.4rem; margin-left: 8px; }
 
 .look__note { color: #64748b; font-size: .8rem; margin: 0; }
+
+/* -------- where the look is saved */
+.look__save-target { align-items: center; color: #475569; display: flex; flex-wrap: wrap; font-size: .9rem; gap: 6px; margin: 0; }
+
+/* -------- body type */
+.look__body { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.look__body-label { font-weight: 700; }
+.look__body-note { color: #64748b; font-size: .9rem; }
 
 /* -------- selected look */
 .look__selected {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import CameraCapture from "@/views/pages/account/look/camera-capture.vue"
+import BodyTypePicker from "@/views/pages/account/look/body-type-picker.vue"
 import { getDomainId, getImageUrl } from "@core/utils/formatters"
 import { lookPayloadItem, onLookImageError, prepareLookPhoto } from "@/composables/useLookPhoto"
 
@@ -19,6 +20,9 @@ type Gender = 'male' | 'female'
 
 interface LookState {
   gender: Gender
+  /** generate: the look as saved in "Mis looks" */
+  savedLook?: { id: number, name: string } | null
+  bodyType?: string | null
   items: Record<string, any>
   imageUrl: string | null
   baseImageUrl: string | null
@@ -87,7 +91,9 @@ const savedName = ref('')
 const saveError = ref('')
 
 const otherItems = computed(() => Object.entries(look.value?.items || {}).filter(([s]) => s !== slot.value))
-const preview = computed(() => resultUrl.value || look.value?.baseImageUrl || `/api/account/avatar-look/base/${gender.value}`)
+const bodyType = ref<string | null>(null)
+const preview = computed(() => resultUrl.value || look.value?.baseImageUrl
+  || `/api/account/avatar-look/base/${gender.value}${bodyType.value ? `?body=${bodyType.value}` : ''}`)
 
 const openTryOn = async () => {
   open.value = true
@@ -102,6 +108,7 @@ const openTryOn = async () => {
   try {
     look.value = await $fetch<LookState>('/api/account/avatar-look')
     gender.value = look.value.gender
+    bodyType.value = look.value.bodyType ?? null
   } catch (e: any) {
     error.value = e?.data?.message || 'No pudimos cargar tu avatar.'
   } finally {
@@ -180,21 +187,17 @@ const tryOn = async () => {
 
     const rs = await $fetch<LookState>('/api/account/avatar-look/generate', {
       method: 'POST',
-      body: { gender: gender.value, items },
+      // Everything made here is saved as a new look in "Mis looks", named after the product
+      body: { gender: gender.value, bodyType: bodyType.value, items, savedLookId: null, lookName: productTitle.value.slice(0, 60) || 'Mi look' },
       timeout: 200_000,
     })
 
     look.value = { ...(look.value as LookState), ...rs }
     resultUrl.value = rs.imageUrl
-
-    // Everything made here goes to "Mis looks"
-    const name = productTitle.value.slice(0, 60) || 'Mi look'
-    try {
-      await $fetch('/api/account/avatar-look/saved', { method: 'POST', body: { name } })
-      savedName.value = name
-    } catch (e: any) {
-      saveError.value = e?.data?.message || 'No pudimos guardar el look en tu perfil.'
-    }
+    if (rs.savedLook)
+      savedName.value = rs.savedLook.name
+    else
+      saveError.value = 'No pudimos guardar el look en tu perfil.'
   } catch (e: any) {
     error.value = e?.data?.message || 'No pudimos crear tu look. Inténtalo de nuevo.'
   } finally {
@@ -418,6 +421,15 @@ const zoomAt = async (ev: MouseEvent) => {
                   </VBtn>
                 </VBtnToggle>
               </div>
+              <template v-if="!look?.baseImageUrl">
+                <span class="try-on__muted">Tipo de cuerpo</span>
+                <BodyTypePicker
+                  v-model="bodyType"
+                  :gender="gender"
+                  :disabled="busy"
+                  @update:model-value="resultUrl = null"
+                />
+              </template>
               <div class="try-on__row">
                 <label
                   class="try-on__photo"
