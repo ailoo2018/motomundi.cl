@@ -70,6 +70,18 @@ const emit = defineEmits(['logout'])
     </li>
     <li>
       <NuxtLink
+        to="/account/mi-look"
+        :prefetch="false"
+        class="mtc-link"
+        :class="route.path.includes('mi-look') ? 'nuxt-link-exact-active nuxt-link-active' : ''"
+        rel="nofollow"
+      >
+        <VIcon icon="tabler-hanger"/>
+        Mi look
+      </NuxtLink>
+    </li>
+    <li>
+      <NuxtLink
         to="/account/addresses"
         :prefetch="false"
         class="mtc-link"

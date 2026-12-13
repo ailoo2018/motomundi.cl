@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  web.config de motomundi.cl para IIS como PROXY INVERSO hacia Node (servicio NSSM).
+  deploy-service.ps1 genera el web.config de cada release desde esta plantilla y
+  reemplaza __PORT__ por el puerto del slot (azul 3101 / verde 3102).
+  NO editar el web.config de una release a mano: cambia esta plantilla.
+
+  Requisitos en el servidor (ver MIGRACION-IIS-PROXY.md):
+    - URL Rewrite + Application Request Routing (ARR) con "Enable proxy".
+    - Variables de servidor permitidas: HTTP_X_FORWARDED_PROTO, HTTP_X_FORWARDED_HOST.
+-->
+<configuration>
+  <system.webServer>
+    <rewrite>
+      <rules>
+        <!-- Chunks de Nuxt: IIS los sirve directo desde la release (rápido, con caché de 1 año) -->
+        <rule name="nuxt-static-chunks" stopProcessing="true">
+          <match url="^_nuxt/(?!builds/)(.+)$" />
+          <conditions>
+            <add input="{APPL_PHYSICAL_PATH}.output\public\_nuxt\{R:1}" matchType="IsFile" />
+          </conditions>
+          <action type="Rewrite" url=".output/public/_nuxt/{R:1}" />
+        </rule>
+
+        <!-- Chunk que no existe: 404 limpio, nunca la página HTML de Nuxt (error "MIME type text/html") -->
+        <rule name="nuxt-missing-chunk" stopProcessing="true">
+          <match url="^_nuxt/(?!builds/)" />
+          <action type="CustomResponse" statusCode="404" statusReason="Not Found" statusDescription="Chunk not found" />
+        </rule>
+
+        <!-- Todo lo demás: proxy al proceso Node del slot activo -->
+        <rule name="nuxt-proxy" stopProcessing="true">
+          <match url=".*" />
+          <serverVariables>
+            <set name="HTTP_X_FORWARDED_PROTO" value="https" />
+            <set name="HTTP_X_FORWARDED_HOST" value="{HTTP_HOST}" />
+          </serverVariables>
+          <action type="Rewrite" url="http://127.0.0.1:__PORT__/{R:0}" />
+        </rule>
+      </rules>
+    </rewrite>
+
+    <!-- Nunca exponer archivos internos de la release -->
+    <security>
+      <requestFiltering>
+        <hiddenSegments>
+          <add segment="logs" />
+          <add segment="iisnode" />
+        </hiddenSegments>
+        <fileExtensions>
+          <add fileExtension=".env" allowed="false" />
+          <add fileExtension=".cjs" allowed="false" />
+        </fileExtensions>
+      </requestFiltering>
+    </security>
+
+    <staticContent>
+      <remove fileExtension=".mjs" />
+      <mimeMap fileExtension=".mjs" mimeType="text/javascript" />
+      <remove fileExtension=".map" />
+      <mimeMap fileExtension=".map" mimeType="application/json" />
+      <remove fileExtension=".webmanifest" />
+      <mimeMap fileExtension=".webmanifest" mimeType="application/manifest+json" />
+    </staticContent>
+
+    <webSocket enabled="false" />
+  </system.webServer>
+
+  <location path=".output/public/_nuxt">
+    <system.webServer>
+      <staticContent>
+        <clientCache cacheControlMode="UseMaxAge" cacheControlMaxAge="365.00:00:00" />
+      </staticContent>
+    </system.webServer>
+  </location>
+</configuration>
