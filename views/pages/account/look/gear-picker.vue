@@ -4,7 +4,18 @@
  * from a photo the customer uploads, or from a web image search.
  * Emits `select` with a LookItem (see pages/account/mi-look.vue).
  */
-interface CatalogProduct { id: number, name: string, brand: string, imageUrl: string, url: string, price: number }
+interface ColorVariant { colorId: number, colorName: string, image: string, imageUrl: string, thumbnailUrl: string }
+interface CatalogProduct {
+  id: number
+  name: string
+  brand: string
+  image: string
+  imageUrl: string
+  url: string
+  price: number
+  /** One photo per color of the product; empty when its photos have no colors */
+  variants: ColorVariant[]
+}
 interface WebImage { url: string, thumbnailUrl: string, title: string, source: string, pageUrl?: string }
 
 const props = defineProps<{
@@ -41,12 +52,21 @@ const loadCatalog = async (append = false) => {
   }
 }
 
+// Color shown on each product tile (index in its variants; none = the cover photo)
+const chosenVariant = reactive(new Map<number, number>())
+const variantOf = (p: CatalogProduct) => (chosenVariant.has(p.id) ? p.variants[chosenVariant.get(p.id)!] : undefined)
+const tileImage = (p: CatalogProduct) => variantOf(p)?.imageUrl || p.imageUrl
+
 const pickProduct = (p: CatalogProduct) => {
+  const v = variantOf(p)
+
   emit('select', {
     source: 'catalog',
     productId: p.id,
-    thumbnailUrl: p.imageUrl,
-    title: [p.brand, p.name].filter(Boolean).join(' '),
+    image: v?.image || p.image,
+    colorName: v?.colorName || undefined,
+    thumbnailUrl: v?.thumbnailUrl || p.imageUrl,
+    title: [p.brand, p.name, v?.colorName].filter(Boolean).join(' '),
     productUrl: p.url,
     price: p.price,
   })
@@ -165,6 +185,7 @@ watch(open, isOpen => {
   tab.value = 'catalog'
   catalogQuery.value = ''
   catalog.value = []
+  chosenVariant.clear()
   webResults.value = []
   webSearched.value = false
   webQuery.value = `${props.slotLabel.toLowerCase()} moto `
@@ -264,22 +285,56 @@ watch(open, isOpen => {
             </p>
 
             <div class="gear-picker__grid">
-              <button
+              <div
                 v-for="p in catalog"
                 :key="p.id"
-                type="button"
-                class="gear-picker__tile"
-                @click="pickProduct(p)"
+                class="gear-picker__product"
               >
-                <img
-                  :src="p.imageUrl"
-                  :alt="p.name"
-                  loading="lazy"
+                <button
+                  type="button"
+                  class="gear-picker__tile"
+                  :aria-label="`Elegir ${[p.brand, p.name, variantOf(p)?.colorName].filter(Boolean).join(' ')}`"
+                  @click="pickProduct(p)"
                 >
-                <span class="gear-picker__brand">{{ p.brand }}</span>
-                <span class="gear-picker__name">{{ p.name }}</span>
-                <strong>{{ formatMoney(p.price) }}</strong>
-              </button>
+                  <img
+                    :src="tileImage(p)"
+                    :alt="p.name"
+                    loading="lazy"
+                  >
+                  <span class="gear-picker__brand">{{ p.brand }}</span>
+                  <span class="gear-picker__name">{{ p.name }}</span>
+                  <span
+                    v-if="variantOf(p)?.colorName"
+                    class="gear-picker__color"
+                  >{{ variantOf(p)!.colorName }}</span>
+                  <strong>{{ formatMoney(p.price) }}</strong>
+                </button>
+                <!-- color variants: choose the color, then click the product -->
+                <div
+                  v-if="p.variants.length > 1"
+                  class="gear-picker__swatches"
+                  role="group"
+                  :aria-label="`Colores de ${p.name}`"
+                >
+                  <button
+                    v-for="(v, i) in p.variants"
+                    :key="v.colorId"
+                    type="button"
+                    class="gear-picker__swatch"
+                    :class="{ 'is-active': chosenVariant.get(p.id) === i }"
+                    :title="v.colorName || `Color ${i + 1}`"
+                    :aria-label="v.colorName || `Color ${i + 1}`"
+                    :aria-pressed="chosenVariant.get(p.id) === i"
+                    @click="chosenVariant.set(p.id, i)"
+                  >
+                    <img
+                      :src="v.thumbnailUrl"
+                      alt=""
+                      loading="lazy"
+                    >
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div
@@ -465,6 +520,52 @@ watch(open, isOpen => {
   display: grid;
   gap: 12px;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+
+.gear-picker__product {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.gear-picker__swatches {
+  border: 1px solid #e2e8f0;
+  border-top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 8px 8px;
+}
+
+.gear-picker__swatch {
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  cursor: pointer;
+  height: 34px;
+  padding: 1px;
+  width: 34px;
+}
+
+.gear-picker__swatch img {
+  height: 100%;
+  object-fit: contain;
+  width: 100%;
+}
+
+.gear-picker__swatch:hover,
+.gear-picker__swatch:focus-visible {
+  border-color: #0f172a;
+  outline: none;
+}
+
+.gear-picker__swatch.is-active {
+  border: 2px solid #d6001c;
+  padding: 0;
+}
+
+.gear-picker__color {
+  color: #b5001a;
+  font-size: .78rem;
 }
 
 .gear-picker__tile {

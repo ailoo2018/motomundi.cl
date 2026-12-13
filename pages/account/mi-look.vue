@@ -22,6 +22,9 @@ interface LookItem {
   thumbnailUrl: string
   title: string
   productId?: number
+  /** catalog: the product photo chosen (a color variant or the cover) */
+  image?: string
+  colorName?: string
   productUrl?: string
   price?: number
   imageId?: string
@@ -59,7 +62,7 @@ const dailyLimit = ref(0)
 /** What the saved picture shows, to know whether the current picks still need "Ver mi look". */
 const savedKey = ref('')
 
-const itemKey = (i?: LookItem) => !i ? '' : i.source === 'catalog' ? `c:${i.productId}` : i.source === 'upload' ? `u:${i.imageId}` : `w:${i.url}`
+const itemKey = (i?: LookItem) => !i ? '' : i.source === 'catalog' ? `c:${i.productId}:${i.image || ''}` : i.source === 'upload' ? `u:${i.imageId}` : `w:${i.url}`
 const lookKey = (g: Gender, its: Partial<Record<SlotId, LookItem>>, base = baseImageUrl.value) => [g, base || '', ...SLOTS.map(s => itemKey(its[s.id]))].join('|')
 
 const applyResponse = (rs: LookResponse) => {
@@ -122,7 +125,7 @@ const generateError = ref('')
 
 const payloadItem = (i: LookItem) => {
   if (i.source === 'catalog')
-    return { source: i.source, productId: i.productId }
+    return { source: i.source, productId: i.productId, image: i.image }
   if (i.source === 'upload')
     return { source: i.source, imageId: i.imageId, title: i.title }
 
@@ -256,6 +259,8 @@ interface SavedLook {
   items: Partial<Record<SlotId, LookItem>>
   imageUrl: string
   thumbnailUrl: string
+  /** Code of the public link; null until the look is shared */
+  shareToken: string | null
   createdAt: string
   updatedAt: string
 }
@@ -358,11 +363,150 @@ const deleteLook = async (look: SavedLook) => {
   try {
     await $fetch(`/api/account/avatar-look/saved/${look.id}`, { method: 'DELETE' })
     savedLooks.value = savedLooks.value.filter(l => l.id !== look.id)
+    if (selectedLookId.value === look.id)
+      selectedLookId.value = null
+    showToast('Look eliminado')
   } catch (e: any) {
     savedError.value = e?.data?.message || 'No pudimos eliminar el look.'
   } finally {
     deletingId.value = null
     confirmDeleteId.value = null
+  }
+}
+
+// The look chosen in "Mis looks", shown above the configurator
+const selectedLookId = ref<number | null>(null)
+const selectedLook = computed(() => savedLooks.value.find(l => l.id === selectedLookId.value) || null)
+const selectedPanel = ref<HTMLElement>()
+
+const selectLook = async (look: SavedLook) => {
+  selectedLookId.value = look.id
+  confirmDeleteId.value = null
+  await nextTick()
+  selectedPanel.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+const lookItems = (look: SavedLook) => SLOTS.filter(s => look.items?.[s.id]).map(s => ({ slot: s, item: look.items[s.id]! }))
+
+// Full size picture (a saved look or the current one)
+const viewer = ref<{ url: string, title: string } | null>(null)
+
+const viewLarge = (url: string | null | undefined, title: string) => {
+  if (url)
+    viewer.value = { url, title }
+}
+
+// Small messages at the bottom of the screen
+const toast = ref(false)
+const toastText = ref('')
+
+const showToast = (text: string) => {
+  toastText.value = text
+  toast.value = true
+}
+
+// ------------------------------------------------------------ sharing
+const sharingId = ref<number | null>(null)
+
+/** Public link of the look (motomundi.cl/look/<code>), created the first time. */
+const shareUrl = async (look: SavedLook) => {
+  if (!look.shareToken) {
+    const rs = await $fetch<{ token: string }>(`/api/account/avatar-look/saved/${look.id}/share`, { method: 'POST' })
+
+    look.shareToken = rs.token
+    savedLooks.value = savedLooks.value.map(l => (l.id === look.id ? { ...l, shareToken: rs.token } : l))
+  }
+
+  return `${window.location.origin}/look/${look.shareToken}`
+}
+
+const shareText = (look: SavedLook) => `Mira mi look "${look.name}" en Motomundi`
+
+const copyText = async (text: string) => {
+  try {
+    await navigator.clipboard.writeText(text)
+
+    return true
+  } catch {
+    return false
+  }
+}
+
+const shareWhatsApp = async (look: SavedLook) => {
+  // Open the window right away (inside the click), otherwise the browser blocks it as a popup
+  const win = window.open('', '_blank')
+
+  sharingId.value = look.id
+  try {
+    const url = await shareUrl(look)
+    const wa = `https://wa.me/?text=${encodeURIComponent(`${shareText(look)}: ${url}`)}`
+
+    if (win)
+      win.location.href = wa
+    else
+      window.location.href = wa
+  } catch (e: any) {
+    win?.close()
+    showToast(e?.data?.message || 'No pudimos crear el link para compartir')
+  } finally {
+    sharingId.value = null
+  }
+}
+
+/**
+ * Instagram has no web link to publish: on phones the picture goes to the share menu (choose Instagram);
+ * elsewhere it is downloaded and the link copied, to upload it to a story or post.
+ */
+const shareInstagram = async (look: SavedLook) => {
+  sharingId.value = look.id
+  try {
+    const url = await shareUrl(look)
+    const blob = await $fetch<Blob>(`/api/looks/${look.shareToken}/image`, { responseType: 'blob' })
+    const ext = blob.type.includes('png') ? 'png' : blob.type.includes('webp') ? 'webp' : 'jpg'
+    const file = new File([blob], `mi-look-motomundi.${ext}`, { type: blob.type || 'image/jpeg' })
+
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: look.name, text: `${shareText(look)}: ${url}` })
+      } catch (e: any) {
+        if (e?.name !== 'AbortError')
+          throw e
+      }
+
+      return
+    }
+
+    const a = document.createElement('a')
+
+    a.href = URL.createObjectURL(blob)
+    a.download = file.name
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+
+    const copied = await copyText(url)
+
+    showToast(copied
+      ? 'Descargamos la imagen y copiamos el link: súbela a tu historia o publicación de Instagram.'
+      : 'Descargamos la imagen: súbela a tu historia o publicación de Instagram.')
+  } catch (e: any) {
+    showToast(e?.data?.message || 'No pudimos preparar la imagen para Instagram')
+  } finally {
+    sharingId.value = null
+  }
+}
+
+const shareLink = async (look: SavedLook) => {
+  sharingId.value = look.id
+  try {
+    const url = await shareUrl(look)
+
+    showToast(await copyText(url) ? 'Link copiado' : `Copia este link: ${url}`)
+  } catch (e: any) {
+    showToast(e?.data?.message || 'No pudimos crear el link para compartir')
+  } finally {
+    sharingId.value = null
   }
 }
 
@@ -401,6 +545,136 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
     </div>
 
     <template v-else>
+      <!-- selected saved look -->
+      <section
+        v-if="selectedLook"
+        ref="selectedPanel"
+        class="look__selected"
+        :aria-label="`Look seleccionado: ${selectedLook.name}`"
+      >
+        <button
+          type="button"
+          class="look__selected-image"
+          :aria-label="`Ver ${selectedLook.name} en grande`"
+          @click="viewLarge(selectedLook.imageUrl, selectedLook.name)"
+        >
+          <img
+            :src="selectedLook.imageUrl"
+            :alt="selectedLook.name"
+          >
+          <VIcon
+            icon="tabler-zoom-in"
+            class="look__zoom"
+          />
+        </button>
+
+        <div class="look__selected-info">
+          <div class="look__selected-head">
+            <div>
+              <span class="look__kicker">Look seleccionado</span>
+              <h2>{{ selectedLook.name }}</h2>
+              <small>Guardado el {{ formatDate(selectedLook.createdAt) }}</small>
+            </div>
+            <VBtn
+              icon="tabler-x"
+              variant="text"
+              size="small"
+              aria-label="Cerrar look seleccionado"
+              @click="selectedLookId = null"
+            />
+          </div>
+
+          <ul>
+            <li
+              v-for="{ slot, item } in lookItems(selectedLook)"
+              :key="slot.id"
+            >
+              <img
+                :src="item.thumbnailUrl"
+                :alt="item.title"
+                referrerpolicy="no-referrer"
+              >
+              <div>
+                <small>{{ slot.label }}</small>
+                <a
+                  v-if="item.source === 'catalog' && item.productUrl"
+                  :href="item.productUrl"
+                >{{ item.title }}</a>
+                <span v-else>{{ item.title || slot.label }}</span>
+              </div>
+              <strong v-if="item.source === 'catalog' && item.price">{{ formatMoney(item.price) }}</strong>
+            </li>
+          </ul>
+
+          <div class="look__selected-actions">
+            <VBtn
+              color="#000"
+              rounded="0"
+              prepend-icon="tabler-adjustments"
+              :loading="openingId === selectedLook.id"
+              :disabled="generating"
+              @click="openLook(selectedLook)"
+            >
+              Editar en el configurador
+            </VBtn>
+            <VBtn
+              variant="outlined"
+              color="#000"
+              rounded="0"
+              prepend-icon="tabler-zoom-in"
+              @click="viewLarge(selectedLook.imageUrl, selectedLook.name)"
+            >
+              Ver en grande
+            </VBtn>
+            <VMenu location="bottom start">
+              <template #activator="{ props: menuProps }">
+                <VBtn
+                  v-bind="menuProps"
+                  variant="outlined"
+                  color="#000"
+                  rounded="0"
+                  prepend-icon="tabler-share"
+                  :loading="sharingId === selectedLook.id"
+                >
+                  Compartir
+                </VBtn>
+              </template>
+              <VList density="compact">
+                <VListItem
+                  prepend-icon="tabler-brand-whatsapp"
+                  title="WhatsApp"
+                  @click="shareWhatsApp(selectedLook)"
+                />
+                <VListItem
+                  prepend-icon="tabler-brand-instagram"
+                  title="Instagram"
+                  @click="shareInstagram(selectedLook)"
+                />
+                <VListItem
+                  prepend-icon="tabler-link"
+                  title="Copiar link"
+                  @click="shareLink(selectedLook)"
+                />
+              </VList>
+            </VMenu>
+            <VBtn
+              :variant="confirmDeleteId === selectedLook.id ? 'flat' : 'text'"
+              :color="confirmDeleteId === selectedLook.id ? '#d6001c' : undefined"
+              :class="{ 'text-white': confirmDeleteId === selectedLook.id }"
+              rounded="0"
+              prepend-icon="tabler-trash"
+              :loading="deletingId === selectedLook.id"
+              @click="deleteLook(selectedLook)"
+            >
+              {{ confirmDeleteId === selectedLook.id ? '¿Eliminar este look?' : 'Eliminar' }}
+            </VBtn>
+          </div>
+          <p class="look__selected-note">
+            Al compartir se crea un link público con la imagen y los productos del look.
+          </p>
+        </div>
+      </section>
+
       <!-- equipment screen -->
       <section
         ref="screenEl"
@@ -487,8 +761,10 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
             ref="avatarImg"
             :src="shownImage"
             :alt="imageUrl ? 'Tu avatar con el look elegido' : 'Avatar sin equipamiento'"
+            :class="{ 'is-zoomable': imageUrl && shownImage === imageUrl }"
             @load="imageLoading = false"
             @error="imageLoading = false"
+            @click="imageUrl && shownImage === imageUrl && viewLarge(imageUrl, 'Mi look')"
           >
           <div
             v-if="generating || creatingAvatar || imageLoading"
@@ -689,7 +965,7 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
           v-if="savedLooks.length === 0"
           class="look__saved-empty"
         >
-          Aún no guardas looks. Cuando te guste uno, presiona “Guardar look” para tenerlo aquí y volver a él cuando quieras.
+          Aún no guardas looks. Cuando te guste uno, presiona “Guardar look” para tenerlo aquí, compartirlo y volver a él cuando quieras.
         </p>
         <ul v-else>
           <li
@@ -699,9 +975,10 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
             <button
               type="button"
               class="look__saved-image"
-              :aria-label="`Abrir ${look.name}`"
-              :disabled="openingId !== null || generating"
-              @click="openLook(look)"
+              :class="{ 'is-selected': selectedLookId === look.id }"
+              :aria-label="`Ver ${look.name}`"
+              :aria-pressed="selectedLookId === look.id"
+              @click="selectLook(look)"
             >
               <img
                 :src="look.thumbnailUrl"
@@ -725,8 +1002,16 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
                 :disabled="(openingId !== null && openingId !== look.id) || generating"
                 @click="openLook(look)"
               >
-                Abrir
+                Editar
               </VBtn>
+              <VBtn
+                size="small"
+                variant="text"
+                rounded="0"
+                icon="tabler-zoom-in"
+                :aria-label="`Ver ${look.name} en grande`"
+                @click="viewLarge(look.imageUrl, look.name)"
+              />
               <VBtn
                 size="small"
                 variant="text"
@@ -810,6 +1095,53 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
         </VCardActions>
       </VCard>
     </VDialog>
+
+    <VDialog
+      :model-value="viewer !== null"
+      max-width="900"
+      @update:model-value="v => { if (!v) viewer = null }"
+    >
+      <VCard
+        v-if="viewer"
+        rounded="0"
+        class="look__viewer"
+      >
+        <div class="look__viewer-head">
+          <strong>{{ viewer.title }}</strong>
+          <div>
+            <VBtn
+              :href="viewer.url"
+              target="_blank"
+              rel="noopener"
+              variant="text"
+              size="small"
+              icon="tabler-external-link"
+              aria-label="Abrir imagen en otra pestaña"
+            />
+            <VBtn
+              variant="text"
+              size="small"
+              icon="tabler-x"
+              aria-label="Cerrar"
+              @click="viewer = null"
+            />
+          </div>
+        </div>
+        <img
+          :src="viewer.url"
+          :alt="viewer.title"
+        >
+      </VCard>
+    </VDialog>
+
+    <VSnackbar
+      v-model="toast"
+      :timeout="4000"
+      location="bottom"
+      color="#0f172a"
+    >
+      {{ toastText }}
+    </VSnackbar>
 
     <GearPicker
       v-model="pickerOpen"
@@ -1044,6 +1376,99 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
 
 .look__note { color: #64748b; font-size: .8rem; margin: 0; }
 
+/* -------- selected look */
+.look__selected {
+  border: 2px solid #0f172a;
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(200px, 300px) 1fr;
+  padding: 16px;
+  scroll-margin-top: 16px;
+}
+
+.look__selected-image {
+  aspect-ratio: 3 / 4;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  cursor: zoom-in;
+  padding: 0;
+  position: relative;
+}
+
+.look__selected-image img { height: 100%; object-fit: contain; width: 100%; }
+
+.look__zoom {
+  background: rgba(15, 23, 42, .75);
+  bottom: 8px;
+  color: #fff;
+  padding: 16px;
+  position: absolute;
+  right: 8px;
+}
+
+.look__selected-info { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.look__selected-head { align-items: flex-start; display: flex; justify-content: space-between; gap: 8px; }
+
+.look__selected-head h2 {
+  color: #0f172a;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 1.8rem;
+  font-weight: 700;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.look__selected-head small { color: #64748b; }
+
+.look__kicker {
+  color: #d6001c;
+  font-size: .75rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.look__selected ul { list-style: none; margin: 0; padding: 0; }
+
+.look__selected li {
+  align-items: center;
+  border-bottom: 1px solid #e2e8f0;
+  display: flex;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.look__selected li img { background: #f5f5f5; height: 44px; object-fit: contain; width: 44px; }
+.look__selected li > div { display: grid; flex: 1; min-width: 0; }
+.look__selected li small { color: #64748b; font-size: .72rem; text-transform: uppercase; }
+.look__selected li a { color: #0f172a; text-decoration: underline; }
+.look__selected li strong { white-space: nowrap; }
+.look__selected-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.look__selected-note { color: #64748b; font-size: .8rem; margin: 0; }
+
+.look__avatar img.is-zoomable { cursor: zoom-in; }
+
+.look__viewer { display: flex; flex-direction: column; }
+
+.look__viewer-head {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 8px 8px 16px;
+}
+
+.look__viewer img {
+  background: #fff;
+  max-height: 80vh;
+  object-fit: contain;
+  width: 100%;
+}
+
+@media (max-width: 760px) {
+  .look__selected { grid-template-columns: 1fr; }
+  .look__selected-image { margin: 0 auto; max-width: 320px; width: 100%; }
+}
+
 /* -------- saved looks */
 .look__saved h2 { margin-bottom: 8px; }
 .look__saved-empty { color: #475569; margin: 0; }
@@ -1082,6 +1507,7 @@ const sourceLabel = (i: LookItem) => (i.source === 'catalog' ? 'Motomundi' : i.s
 .look__saved-image img { height: 100%; object-fit: contain; width: 100%; }
 .look__saved-image .v-progress-circular { position: absolute; }
 .look__saved-image:focus-visible { outline: 2px solid #d6001c; outline-offset: 2px; }
+.look__saved-image.is-selected { outline: 3px solid #d6001c; outline-offset: 2px; }
 .look__saved li strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .look__saved li small { color: #64748b; font-size: .78rem; }
 .look__saved-actions { align-items: center; display: flex; gap: 2px; margin-top: 6px; }
