@@ -9,6 +9,7 @@
   - Si un chunk /_nuxt/* no existe, IIS responde 404 en vez de pasar la peticion a Nuxt,
     que devolvia su pagina 404 en HTML (de ahi el error "MIME type text/html").
   - /_nuxt/builds/* (latest.json, el manifiesto del build) sigue pasando por Nuxt, sin cache largo.
+  - Los errores de las API (/api/*) llegan con su JSON, no con la pagina generica de IIS (httpErrors PassThrough).
 -->
 <configuration>
   <system.webServer>
@@ -62,6 +63,14 @@
         </rule>
       </rules>
     </rewrite>
+
+    <!--
+      [NUEVO] Dejar pasar las respuestas de error de Nuxt tal cual.
+      Sin esto IIS cambia el cuerpo de cualquier 4xx/5xx que devuelve node por su propia pagina
+      (p. ej. /api/qna/... respondia 503 con JSON explicativo y el cliente solo veia "The service is unavailable.").
+      Con PassThrough el JSON de las API y las paginas de error de Nuxt llegan al navegador.
+    -->
+    <httpErrors existingResponse="PassThrough" />
 
     <security>
       <requestFiltering>

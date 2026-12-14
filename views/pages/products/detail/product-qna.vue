@@ -30,7 +30,10 @@ interface Question {
   votes: number
   voted: boolean
   answerCount: number
-  product: { id: number, name: string } | null
+  /** PRODUCT: asked on this product. MODEL: asked on another product of the same model (other graphic, colour...) */
+  scope: 'PRODUCT' | 'MODEL'
+  /** Set when asked on another product of the model; imageUrl and url come from the catalog (w3) and may be missing */
+  product: { id: number, name: string, imageUrl?: string | null, url?: string | null } | null
   answers: Answer[]
 }
 
@@ -59,6 +62,8 @@ const questions = ref<Question[]>([])
 const totalQuestions = ref(0)
 const totalAnswers = ref(0)
 const total = ref(0)
+const modelName = ref<string | null>(null)
+const productQuestions = ref(0)
 const loading = ref(false)
 const loadingMore = ref(false)
 const loadError = ref(false)
@@ -95,6 +100,8 @@ const load = async () => {
     total.value = res.total
     totalQuestions.value = res.totalQuestions
     totalAnswers.value = res.totalAnswers
+    modelName.value = res.modelName
+    productQuestions.value = res.productQuestions
   }
   catch {
     loadError.value = true
@@ -268,6 +275,25 @@ const formatDate = (value: string) => {
   const [y, m, d] = String(value || '').slice(0, 10).split('-').map(Number)
 
   return y ? `${d} ${MONTHS[m - 1]} ${y}` : ''
+}
+
+/**
+ * The server sends this product's questions first, then those of the other products of its model (other graphics of
+ * an AGV K1...). A heading opens each group: "Sobre este producto" only when both groups exist, the model's always.
+ * A question opened from an email link comes first wherever it belongs, so it gets no heading of its own.
+ */
+const groupHeading = (index: number) => {
+  const q = questions.value[index]
+  if (q.id === pinnedId.value)
+    return null
+  const prev = questions.value.slice(0, index).reverse().find(x => x.id !== pinnedId.value)
+  if (prev && prev.scope === q.scope)
+    return null
+  if (q.scope === 'MODEL')
+    return modelName.value ? `Sobre otras versiones de ${modelName.value}` : 'Sobre otras versiones de este modelo'
+  const hasModelGroup = totalQuestions.value > productQuestions.value
+
+  return hasModelGroup ? 'Sobre este producto' : null
 }
 
 const countLabel = computed(() => {
@@ -450,10 +476,18 @@ onMounted(async () => {
       class="qna-list"
       :class="{ 'qna-list--loading': loading }"
     >
-      <li
-        v-for="q in questions"
-        :id="`pregunta-${q.id}`"
+      <template
+        v-for="(q, index) in questions"
         :key="q.id"
+      >
+      <li
+        v-if="groupHeading(index)"
+        class="qna-group"
+      >
+        {{ groupHeading(index) }}
+      </li>
+      <li
+        :id="`pregunta-${q.id}`"
         class="qna-item"
         :class="{ 'qna-item--pinned': q.id === pinnedId }"
       >
@@ -476,11 +510,33 @@ onMounted(async () => {
           <h3 class="qna-question">
             {{ q.text }}
           </h3>
+          <!-- Asked on another version of the model: which one, with its picture -->
+          <component
+            :is="q.product.url ? 'NuxtLink' : 'div'"
+            v-if="q.product"
+            :to="q.product.url || undefined"
+            class="qna-about"
+          >
+            <img
+              v-if="q.product.imageUrl"
+              :src="q.product.imageUrl"
+              :alt="q.product.name"
+              class="qna-about__img"
+              loading="lazy"
+              width="64"
+              height="64"
+            >
+            <span
+              v-else
+              class="qna-about__img qna-about__img--empty"
+            />
+            <span class="qna-about__text">
+              <span class="qna-about__label">Sobre</span>
+              <span class="qna-about__name">{{ q.product.name }}</span>
+            </span>
+          </component>
           <div class="qna-meta">
             {{ q.authorName || 'Anónimo' }} · {{ formatDate(q.date) }}
-            <template v-if="q.product">
-              · Sobre: <span class="qna-meta__product">{{ q.product.name }}</span>
-            </template>
           </div>
 
           <div
@@ -637,6 +693,7 @@ onMounted(async () => {
           </div>
         </div>
       </li>
+      </template>
     </ul>
 
     <div
@@ -805,6 +862,16 @@ onMounted(async () => {
   opacity: 0.5;
 }
 
+.qna-group {
+  padding: 18px 0 6px;
+  border-bottom: 1px solid var(--qa-border);
+  color: var(--qa-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .qna-item {
   display: flex;
   gap: 14px;
@@ -865,9 +932,47 @@ onMounted(async () => {
   font-size: 0.78rem;
 }
 
-.qna-meta__product {
+.qna-about {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin: 6px 0 8px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.qna-about__img {
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  border-radius: 4px;
+  background: #fff;
+  object-fit: contain;
+}
+
+.qna-about__img--empty {
+  background: var(--qa-surface);
+}
+
+.qna-about__text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
+.qna-about__label {
+  color: var(--qa-muted);
+  font-size: 0.8rem;
+}
+
+.qna-about__name {
   color: rgb(var(--v-theme-primary));
-  font-weight: 600;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+a.qna-about:hover .qna-about__name {
+  text-decoration: underline;
 }
 
 .qna-answer {
