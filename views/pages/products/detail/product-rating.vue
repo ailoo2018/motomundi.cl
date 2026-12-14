@@ -487,7 +487,7 @@ if (import.meta.client)
                     >
                   </button>
                   <a
-                    v-if="review.videoUrl"
+                    v-if="review.videoUrl && review.videoUrl != 'null'"
                     :href="review.videoUrl"
                     target="_blank"
                     rel="noopener nofollow"
