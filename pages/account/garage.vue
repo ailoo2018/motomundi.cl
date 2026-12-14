@@ -171,7 +171,7 @@ const removeBike = async () => {
           <BikeSelector
             :key="selectorKey"
             :loading="saving"
-            filter-bikes-with-products
+
             is-add-bike
             as-row
             @on-bike-select="saveBike"

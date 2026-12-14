@@ -135,10 +135,10 @@ export default defineNuxtConfig({
     public: {
       baseUrl: process.env.NODE_ENV === 'production' ? "https://www.motomundi.cl" : "http://localhost:3000",
       geoBaseUrl: 'https://geo.ailoo.cl',
-      cmsBaseUrl: process.env.NODE_ENV === 'production' ? 'https://betacms.ailoo.cl'
-        : 'http://developer.cms.ailoo.cl:3050',
-      productsBaseUrl: process.env.NODE_ENV === 'production' ? 'http://beta.products.ailoo.cl'
-        : 'http://localhost:3011',
+      cmsBaseUrl: process.env.NODE_ENV === 'production' ? 'https://cms.ailoo.cl'
+        : 'https://cms.ailoo.cl', // 'http://developer.cms.ailoo.cl:3050',
+      productsBaseUrl: process.env.NODE_ENV === 'production' ? 'https://products.ailoo.cl'
+        : 'https://products.ailoo.cl', // 'http://localhost:3011',
       w3BaseUrl: process.env.NODE_ENV === 'production' ? "https://w3.ailoo.cl" : "http://localhost:3080",
       testEnv: process.env.TEST_ENV,
     },

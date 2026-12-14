@@ -7,6 +7,7 @@ import ProductDescription from "@/views/pages/products/detail-v2/product-descrip
 import { getDomainId, getImageUrl, getYouTubeThumbnail } from "@core/utils/formatters"
 import PreProductBanner from "@/views/pages/products/detail-v2/pre-product-banner.vue"
 import ProductRating from "@/views/pages/products/detail/product-rating.vue"
+import ProductQna from "@/views/pages/products/detail/product-qna.vue"
 import Recommend from "@/views/pages/products/recommend.vue"
 import ProductVariantSelector from "@/views/pages/products/detail-v2/product-variant-selector.vue"
 import { useGuestUser } from "@/composables/useGuestUser"
@@ -662,6 +663,15 @@ onMounted(() => {
           <ProductRating
             v-if="product && product.id"
             :key="product.id"
+            :product="product"
+          />
+        </VContainer>
+
+        <!-- Preguntas y respuestas (qna.ailoo.cl) -->
+        <VContainer>
+          <ProductQna
+            v-if="product && product.id"
+            :key="`qna-${product.id}`"
             :product="product"
           />
         </VContainer>
@@ -1330,6 +1340,15 @@ onMounted(() => {
           cols="12"
         >
           <ProductRating :product="product" />
+        </VCol>
+      </VRow>
+      <!-- Preguntas y respuestas (qna.ailoo.cl) -->
+      <VRow>
+        <VCol cols="12">
+          <ProductQna
+            :key="`qna-${product.id}`"
+            :product="product"
+          />
         </VCol>
       </VRow>
     </VContainer>
