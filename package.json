@@ -105,6 +105,7 @@
     "eslint-plugin-vue": "9.33.0",
     "postcss-html": "1.8.0",
     "postcss-scss": "4.0.9",
+    "rimraf": "^6.1.5",
     "sass": "1.76.0",
     "shiki": "1.29.2",
     "stylelint": "16.8.0",
